@@ -1,0 +1,10 @@
+import { openapi, eventCatalog, adrs, handbook, extras } from './artifacts.mjs';
+import { manifest } from './lib.mjs';
+const o = openapi();
+const e = eventCatalog();
+const a = adrs();
+handbook(); extras();
+console.log(`  OpenAPI: ${o.pathCount} paths, ${o.opCount} operations`);
+console.log(`  Event catalog: ${e} events`);
+console.log(`  ADRs: ${a}`);
+const m=manifest(); console.log(`files: ${m.length}  lines: ${m.reduce((a,f)=>a+f.lines,0)}`);

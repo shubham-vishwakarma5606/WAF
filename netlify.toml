@@ -1,0 +1,81 @@
+# Netlify configuration — CONSOLE ONLY.
+#
+# ── Read this before deploying ────────────────────────────────────────────
+#
+# Netlify hosts the console. It CANNOT host the CITADEL API, and trying will
+# waste a day. Three reasons, none of them fixable by configuration:
+#
+#   1. The API is a long-running node:http server. Netlify Functions are
+#      request-scoped AWS Lambdas: they start, answer one request, and stop.
+#
+#   2. It holds a Postgres connection pool (max: 10). Every Lambda invocation
+#      is a fresh process, so a pool never warms up and, worse, N concurrent
+#      invocations open N pools — Supabase's free tier connection limit is
+#      reached quickly and the database starts refusing connections.
+#
+#   3. Durable audit buffers events in memory and commits them on a SEPARATE
+#      transaction after the request unwinds, so a 403 denial survives the
+#      rollback. A function that is frozen the instant it returns a response
+#      loses exactly the audit events that matter most — the denials.
+#
+# So: console here, API on something that stays running. Render, Koyeb,
+# Fly.io and Google Cloud Run all have free tiers that work. See GO-LIVE.md.
+#
+# ── Required environment variable ─────────────────────────────────────────
+#
+#   CITADEL_API_URL   https://your-api.onrender.com   (no trailing slash)
+#
+# Set it in: Site configuration → Environment variables. The build FAILS
+# without it rather than shipping a console that points at the visitor's own
+# machine and looks broken.
+#
+# Optional:
+#   CITADEL_TENANT_ID   default tenant uuid, so users skip the tenant prompt
+
+[build]
+  base    = "."
+  publish = "packages/console"
+  command = "node scripts/build-console.mjs"
+
+[build.environment]
+  NODE_VERSION = "20"
+
+# Single-page app: the console routes client-side, so every path serves
+# index.html. Real files are matched first because of the 200 status and the
+# force=false default.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    # This console renders data from the API. If any of it is ever attacker
+    # controlled — a hostname, a filename in a quarantine record — these are
+    # what stop it becoming script execution.
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=(), payment=()"
+    Strict-Transport-Security = "max-age=31536000; includeSubDomains"
+
+    # connect-src is intentionally absent here: it has to name your API origin
+    # and that is only known at deploy time. Add it once your API URL is
+    # fixed, e.g.
+    #   Content-Security-Policy = "default-src 'self'; connect-src 'self' https://your-api.onrender.com; ..."
+    # 'unsafe-inline' is required for style-src and script-src because the
+    # portal is a single file with inline script and style. Removing that need
+    # is a refactor, not a config change, and is listed in GO-LIVE.md.
+
+# config.js is regenerated on every build and must never be cached, or a
+# console will keep talking to the previous deploy's API.
+[[headers]]
+  for = "/config.js"
+  [headers.values]
+    Cache-Control = "no-store, must-revalidate"
+
+[[headers]]
+  for = "/index.html"
+  [headers.values]
+    Cache-Control = "no-cache"

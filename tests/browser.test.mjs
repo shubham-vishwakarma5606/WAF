@@ -1,0 +1,467 @@
+/**
+ * Real-browser tests.
+ *
+ * Everything until now executed the screen modules in Node: `load()` against a
+ * live API, `render()` as a pure function. That catches shape mismatches and
+ * logic errors, and it caught several. What it cannot catch is anything that
+ * only exists in a browser — script load order, the inline script's globals
+ * actually being there when mount.js looks for them, event delegation, the boot
+ * animation, focus behaviour, or a screen that renders a string in Node and
+ * throws in a DOM.
+ *
+ * So this drives real Chromium against the real static server and the real API.
+ * It is the only test in the suite that would notice if the console were
+ * completely broken in the way a user would experience it.
+ *
+ * Skips cleanly when no browser binary is present, because the sandbox that
+ * runs CI may not have one and a test that cannot run should say so rather
+ * than fail.
+ */
+import { spawn } from 'node:child_process';
+import { freshDb } from '../scripts/db-harness.mjs';
+import { initDb, raw } from '../packages/api/src/lib/db.mjs';
+import { start } from '../packages/api/src/server.mjs';
+
+let pass = 0, fail = 0; const out = [];
+const check = (n, c, d = '') => c ? (pass++, out.push(` ✓ ${n}`))
+                                  : (fail++, out.push(` ✗ ${n}${d ? '  → ' + d : ''}`));
+const section = s => out.push(`\n── ${s} ${'─'.repeat(Math.max(0, 56 - s.length))}`);
+
+let chromium = null;
+try { ({ chromium } = await import('playwright')); } catch { /* not installed */ }
+
+if (!chromium) {
+  console.log('  playwright not installed — browser tests skipped');
+  console.log('  install with: npm i -D playwright && npx playwright install chromium');
+  process.exit(0);
+}
+
+let browser;
+try {
+  browser = await chromium.launch({ args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+} catch (e) {
+  console.log('  no usable browser binary — browser tests skipped');
+  console.log(`  (${e.message.split('\n')[0]})`);
+  process.exit(0);
+}
+
+// ── real API + real static server ─────────────────────────────────────────
+process.env.CITADEL_SERVICE_TOKEN = 'browser-service-token';
+const API_PORT = 8806, WEB_PORT = 3401;
+// the console is served from a different origin, so the API must allow it
+process.env.CITADEL_CORS_ORIGINS = `http://127.0.0.1:${WEB_PORT}`;
+
+const pglite = await freshDb({ quiet: true });
+await initDb({ pglite });
+const api = await start(API_PORT, { pglite });
+const tenant = (await raw(`select id from citadel.tenant where slug='acme-india'`))[0].id;
+
+const web = spawn('node', ['scripts/serve-console.mjs'],
+  { env: { ...process.env, PORT: String(WEB_PORT) }, stdio: 'ignore' });
+await new Promise(r => setTimeout(r, 1200));
+
+// Playwright defaults to 1280x720. Pin a standard laptop viewport so the
+// sidebar measurements below mean something rather than testing a size
+// nobody uses.
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const consoleErrors = [];
+const pageErrors = [];
+page.on('console', m => { if (m.type() === 'error') consoleErrors.push(m.text()); });
+page.on('pageerror', e => pageErrors.push(e.message));
+
+// point the console at our API and pre-set the tenant, then skip the boot
+await page.addInitScript(({ apiPort, tenantId }) => {
+  localStorage.setItem('citadel.api', `http://127.0.0.1:${apiPort}`);
+  localStorage.setItem('citadel.token', 'dev:ravi.menon@acme.co.in');
+  localStorage.setItem('citadel.tenant', tenantId);
+}, { apiPort: API_PORT, tenantId: tenant });
+
+// A hung locator anywhere must not lose the results collected so far —
+// debugging a browser test blind is far worse than a partial report.
+process.on('uncaughtException', (e) => {
+  out.push(` ✗ ABORTED: ${e.message.split('\n')[0]}`);
+  fail++;
+  console.log(out.join('\n'));
+  console.log(`\n  ${pass} passed   ${fail} failed  (run aborted early)`);
+  try { browser.close(); web.kill(); api.close(); } catch {}
+  process.exit(1);
+});
+
+section('The console loads in a real browser');
+{
+  const resp = await page.goto(`http://127.0.0.1:${WEB_PORT}/index.html`,
+    { waitUntil: 'networkidle' });
+  check('index.html serves 200', resp.status() === 200, String(resp.status()));
+
+  // boot animation is 6.2s on a cold session
+  await page.waitForSelector('#app.on', { timeout: 20000 }).catch(() => {});
+  const appVisible = await page.locator('#app.on').count();
+  check('the app becomes visible after boot', appVisible === 1);
+
+  check('no uncaught page errors during load', pageErrors.length === 0,
+    pageErrors.slice(0, 2).join(' | '));
+
+  // mount.js runs 6.4s in; give it room
+  await page.waitForFunction(
+    () => window.CitadelScreens && window.CitadelScreens.all().length >= 15,
+    { timeout: 20000 }).catch(() => {});
+
+  const n = await page.evaluate(() => window.CitadelScreens?.all().length ?? 0);
+  check('all fifteen screens registered in the browser', n >= 15, String(n));
+
+  const globals = await page.evaluate(() => ({
+    ST: !!window.ST, A: !!window.A, P: !!window.P,
+    TITLES: !!window.TITLES, drawer: !!window.drawer, live: !!window.CitadelLive
+  }));
+  check('the portal exposes every global mount.js needs',
+    Object.values(globals).every(Boolean), JSON.stringify(globals));
+}
+
+section('The live API binding connects');
+{
+  await page.waitForFunction(
+    () => document.getElementById('liveBanner')?.textContent?.includes('LIVE'),
+    { timeout: 15000 }).catch(() => {});
+  const banner = await page.evaluate(() =>
+    document.getElementById('liveBanner')?.textContent ?? '');
+  check('the console reports itself LIVE against the API',
+    banner.includes('◉ LIVE'), banner || '(no banner)');
+}
+
+section('Navigation is mounted and gated');
+{
+  const navCount = await page.locator('.nav').count();
+  check('the sidebar has entries for every screen', navCount >= 30, String(navCount));
+
+  for (const id of ['xdr', 'edr', 'siem', 'soar', 'soc', 'cloud', 'mdm',
+                    'patches', 'vulns', 'devctl', 'browser', 'web',
+                    'reports', 'copilot', 'waf']) {
+    const found = await page.locator(`.nav[data-p="${id}"]`).count();
+    check(`nav entry for ${id}`, found === 1, String(found));
+  }
+
+  // Ravi holds every view permission, so nothing should be locked for him
+  const locked = await page.locator('.nav.locked').count();
+  check('a fully-permissioned user sees no locked entries', locked === 0,
+    String(locked));
+}
+
+section('Every screen renders in a real DOM');
+{
+  for (const [id, expect] of [
+    ['xdr', /Brute force|incident/i],
+    ['edr', /detection|coverage/i],
+    ['siem', /source|ingestion/i],
+    ['soar', /playbook/i],
+    ['soc', /case/i],
+    ['cloud', /finding|CIS/i],
+    ['mdm', /device/i],
+    ['patches', /patch/i],
+    ['vulns', /CVE|risk/i],
+    ['devctl', /device|removable/i],
+    ['browser', /extension/i],
+    ['web', /polic|domain/i],
+    ['reports', /report|template/i],
+    ['copilot', /Copilot|Ask/i],
+    ['waf', /application|rule|detect/i]
+  ]) {
+    const before = pageErrors.length;
+    await page.click(`.nav[data-p="${id}"]`);
+    // screens fetch on navigation; wait for the loading note to clear
+    await page.waitForFunction(
+      () => !document.querySelector('#pages')?.textContent?.includes('Loading'),
+      { timeout: 10000 }).catch(() => {});
+    await page.waitForTimeout(250);
+
+    const text = await page.locator('#pages').innerText();
+    check(`${id} renders content`, text.length > 60, `${text.length} chars`);
+    check(`${id} shows expected data`, expect.test(text),
+      text.slice(0, 90).replace(/\n/g, ' '));
+    check(`${id} renders without a page error`, pageErrors.length === before,
+      pageErrors.slice(before).join(' | '));
+    check(`${id} did not fall back to an error panel`,
+      !text.includes('could not load'),
+      text.slice(0, 100).replace(/\n/g, ' '));
+  }
+}
+
+section('A drill-down opens against real data');
+{
+  await page.click('.nav[data-p="xdr"]');
+  await page.waitForTimeout(600);
+  const row = page.locator('tr[data-act="xdrOpen"]').first();
+  const hasRow = await row.count();
+  check('XDR lists at least one incident', hasRow >= 1, String(hasRow));
+
+  if (hasRow) {
+    await row.click();
+    await page.waitForSelector('.drawer.on', { timeout: 8000 }).catch(() => {});
+    const open = await page.locator('.drawer.on').count();
+    check('the drawer opens', open === 1);
+
+    const dtext = await page.locator('.drawer').innerText();
+    check('the drawer shows the attack chain', /Attack chain/i.test(dtext));
+    check('the drawer offers a provenance tab', /Provenance/i.test(dtext));
+
+    // tabs render lazily: the provenance table only exists once selected
+    const tab = page.locator('.drawer .tab', { hasText: 'Provenance' }).first();
+    if (await tab.count()) {
+      await tab.click();
+      await page.waitForTimeout(300);
+      const ptext = await page.locator('.drawer').innerText();
+      check('provenance names a real source table',
+        /edr_detection|siem_alert|siem_event|cloud_finding|xdr_signal/.test(ptext),
+        ptext.slice(0, 140).replace(/\n/g, ' '));
+    } else {
+      check('provenance tab is clickable', false, 'no .tab found in drawer');
+    }
+
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
+  }
+}
+
+section('Copilot works end to end in the browser');
+{
+  await page.click('.nav[data-p="copilot"]');
+  await page.waitForTimeout(700);
+
+  const before = pageErrors.length;
+  // click a suggested question rather than typing, to exercise delegation
+  const chip = page.locator('[data-act="cpAsk"]').first();
+  const haveChip = await chip.count();
+  check('example questions are offered', haveChip >= 1, String(haveChip));
+  if (haveChip) await chip.click({ timeout: 5000 }).catch(() => {});
+
+  await page.waitForFunction(
+    () => document.querySelectorAll('.cpa').length > 0, { timeout: 15000 }
+  ).catch(() => {});
+
+  const answered = await page.locator('.cpa').count();
+  check('the Copilot answers', answered >= 1, String(answered));
+  check('answering raised no page error', pageErrors.length === before,
+    pageErrors.slice(before).join(' | '));
+
+  const cites = await page.locator('.cite').count();
+  const rows = await page.locator('.citerow').count();
+  check('citations render INLINE in the answer', cites > 0,
+    'no inline markers found in a real DOM');
+  check('and each has a source row beneath', rows > 0, String(rows));
+
+  if (cites > 0) {
+    // the inline marker must actually do something when clicked.
+    // The flash clears after 1400ms, so poll rather than sleeping 400ms and
+    // hoping — that raced and failed intermittently.
+    await page.locator('.cite').first().click();
+    const flashed = await page.waitForFunction(
+      () => document.querySelectorAll('.citerow.flash').length >= 1,
+      { timeout: 3000 }).then(() => true).catch(() => false);
+    check('clicking an inline citation highlights its source', flashed,
+      'the marker is decorative if this fails');
+  }
+
+  /* Regression: the citation markup used to break the sentence around it.
+     The span was written over two source lines and a later newline-to-<br>
+     pass split the open tag, so the raw attribute text was rendered to the
+     user: `title="cloud_finding — click to inspect">[1] S3 bucket is…`.
+     Every structural assertion above still passed while this was happening,
+     because the element existed and the handler worked. Only the visible
+     text gave it away. */
+  const answerText = await page.locator('.cpa').first().innerText();
+  check('no raw HTML attributes leak into the answer text',
+    !/title=|data-act=|<span|class="/.test(answerText),
+    answerText.slice(0, 160));
+  check('the answer reads as prose, not markup',
+    !/&gt;|&quot;/.test(answerText), answerText.slice(0, 160));
+
+  const convo = await page.locator('#cpConvo').innerText();
+  check('the answer states its confidence', /confidence/i.test(convo));
+  check('the extractive limitation is visible to the user',
+    /Extractive engine/i.test(await page.locator('#pages').innerText()));
+}
+
+section('Boot plays once per session');
+{
+  // same session: reload should skip the animation
+  const t0 = Date.now();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#app.on', { timeout: 15000 }).catch(() => {});
+  const elapsed = Date.now() - t0;
+  check('a reload in the same session skips the 6.2s boot', elapsed < 5000,
+    `${elapsed}ms`);
+
+  const flag = await page.evaluate(() => sessionStorage.getItem('citadel.booted'));
+  check('the session flag is set', flag === '1', String(flag));
+
+  // a fresh context is a fresh session: the animation should run again
+  const ctx2 = await browser.newContext();
+  const p2 = await ctx2.newPage();
+  await p2.addInitScript(({ apiPort, tenantId }) => {
+    localStorage.setItem('citadel.api', `http://127.0.0.1:${apiPort}`);
+    localStorage.setItem('citadel.token', 'dev:ravi.menon@acme.co.in');
+    localStorage.setItem('citadel.tenant', tenantId);
+  }, { apiPort: API_PORT, tenantId: tenant });
+  await p2.goto(`http://127.0.0.1:${WEB_PORT}/index.html`);
+  await p2.waitForTimeout(900);
+  const bootVisible = await p2.locator('#boot:not(.done)').count();
+  check('a new session plays the animation again', bootVisible === 1,
+    'boot suppression must be per-session, not permanent');
+  await ctx2.close();
+}
+
+section('Nav search and grouping cope with thirty entries');
+{
+  // The boot section reloaded the page, so mount.js is re-running on its
+  // 6.4s timer. Wait for the screens to be back before measuring the nav —
+  // otherwise this measures the sixteen original entries.
+  await page.waitForFunction(
+    () => document.querySelectorAll('.nav').length >= 30, { timeout: 20000 }
+  ).catch(() => {});
+  await page.waitForTimeout(400);
+
+  // `:visible` is unreliable here — the sidebar scrolls, so an entry below the
+  // fold is "hidden" to Playwright but perfectly reachable. Count what the
+  // filter actually did instead.
+  const shown = () => page.evaluate(() =>
+    [...document.querySelectorAll('.nav')].filter(n => n.style.display !== 'none').length);
+
+  const all = await shown();
+  check('every nav entry is present', all >= 30, String(all));
+
+  await page.fill('#srch', 'cloud');
+  await page.waitForTimeout(300);
+  const filtered = await shown();
+  check('search narrows the sidebar', filtered >= 1 && filtered < all,
+    `${filtered} of ${all}`);
+
+  const groupsVisible = await page.locator('.ng:visible').count();
+  const allGroups = await page.locator('.ng').count();
+  check('empty groups hide while filtering', groupsVisible < allGroups,
+    `${groupsVisible}/${allGroups}`);
+
+  await page.fill('#srch', '');
+  await page.waitForTimeout(300);
+  check('clearing the filter restores every entry', await shown() >= 30);
+
+  // Thirty entries do not fit 900px. Groups collapse; measure that it works.
+  const before = await page.evaluate(() => {
+    const side = document.querySelector('aside.side');
+    return Math.max(0, side.scrollHeight - window.innerHeight);
+  });
+  check('the sidebar genuinely overflows at this size', before > 0, `${before}px`);
+
+  // headings are wired by applyCollapse(), which runs on a timer after mount;
+  // wait for the affordance to exist rather than racing it
+  await page.waitForFunction(
+    () => [...document.querySelectorAll('.ng')].every(h => h.dataset.wired === '1'),
+    { timeout: 15000 }).catch(() => {});
+
+  await page.evaluate(() => {
+    [...document.querySelectorAll('.ng')]
+      .filter(h => /Deliver|Commercial/.test(h.textContent))
+      .forEach(h => h.click());
+  });
+  await page.waitForTimeout(400);
+
+  const after = await page.evaluate(() => {
+    const side = document.querySelector('aside.side');
+    return Math.max(0, side.scrollHeight - window.innerHeight);
+  });
+  check('collapsing groups removes the overflow', after === 0,
+    `${before}px -> ${after}px at ${await page.evaluate(() => window.innerHeight)}px tall`);
+
+  const label = await page.locator('.ng.collapsed').first().innerText();
+  check('a collapsed group shows how many it holds', /\(\d+\)/.test(label), label);
+
+  // searching must reach inside a collapsed group
+  await page.fill('#srch', 'licen');
+  await page.waitForTimeout(300);
+  const hits = await page.evaluate(() =>
+    [...document.querySelectorAll('.nav')]
+      .filter(n => n.style.display !== 'none').map(n => n.dataset.p));
+  check('search looks past a collapsed group', hits.includes('license'),
+    JSON.stringify(hits));
+
+  await page.fill('#srch', '');
+  await page.waitForTimeout(250);
+}
+
+section('Permission gating shows through to the DOM');
+{
+  // switch to a role holding three permissions
+  await raw(`insert into citadel.admin_role (tenant_id, name, description)
+             values ('${tenant}','Desk Only','three permissions')`);
+  await raw(`insert into citadel.admin_role_permission (role_id, permission_key, effect)
+             select (select id from citadel.admin_role
+                      where tenant_id='${tenant}' and name='Desk Only'), k, 'allow'
+               from unnest(array['mdm.view','devctl.view','patch.view']) k`);
+  await raw(`insert into citadel.principal (tenant_id, kind, upn, display_name, attributes)
+             values ('${tenant}','user','deskonly@acme.co.in','Desk Only','{}')`);
+  await raw(`insert into citadel.admin_role_assignment (role_id, principal_id, scope_kind)
+             values ((select id from citadel.admin_role
+                       where tenant_id='${tenant}' and name='Desk Only'),
+                     (select id from citadel.principal where upn='deskonly@acme.co.in'),'tenant')`);
+
+  const ctx3 = await browser.newContext();
+  const p3 = await ctx3.newPage();
+  await p3.addInitScript(({ apiPort, tenantId }) => {
+    localStorage.setItem('citadel.api', `http://127.0.0.1:${apiPort}`);
+    localStorage.setItem('citadel.token', 'dev:deskonly@acme.co.in');
+    localStorage.setItem('citadel.tenant', tenantId);
+    sessionStorage.setItem('citadel.booted', '1');   // skip the animation
+  }, { apiPort: API_PORT, tenantId: tenant });
+
+  await p3.goto(`http://127.0.0.1:${WEB_PORT}/index.html`);
+  await p3.waitForFunction(
+    () => document.querySelectorAll('.nav.locked').length > 0, { timeout: 20000 }
+  ).catch(() => {});
+
+  const lockedCount = await p3.locator('.nav.locked').count();
+  check('a restricted role sees locked entries', lockedCount >= 6,
+    String(lockedCount));
+
+  const mdmLocked = await p3.locator('.nav[data-p="mdm"].locked').count();
+  check('a screen the role CAN use is not locked', mdmLocked === 0);
+
+  const xdrLocked = await p3.locator('.nav[data-p="xdr"].locked').count();
+  check('a screen the role cannot use IS locked', xdrLocked === 1);
+
+  const title = await p3.locator('.nav[data-p="xdr"]').getAttribute('title');
+  check('the locked entry names the permission required',
+    /xdr\.view/.test(title || ''), title || '(no title)');
+
+  // clicking a locked entry must explain, not navigate into a 403
+  const pageBefore = await p3.locator('#ttl').innerText();
+  await p3.click('.nav[data-p="xdr"]', { force: true });
+  await p3.waitForTimeout(500);
+  const pageAfter = await p3.locator('#ttl').innerText();
+  check('clicking a locked entry does not navigate', pageBefore === pageAfter,
+    `${pageBefore} -> ${pageAfter}`);
+
+  const toast = await p3.locator('.toast').innerText().catch(() => '');
+  check('and explains what is missing instead',
+    /permission|access/i.test(toast), toast.slice(0, 80) || '(no toast)');
+
+  await ctx3.close();
+}
+
+section('No console errors across the whole run');
+{
+  // filter the noise a dev build legitimately produces
+  const real = consoleErrors.filter(e =>
+    !/favicon|ERR_CONNECTION_REFUSED.*favicon/i.test(e));
+  check('no unexpected console errors', real.length === 0,
+    real.slice(0, 3).join(' | '));
+  check('no uncaught exceptions in any screen', pageErrors.length === 0,
+    pageErrors.slice(0, 3).join(' | '));
+}
+
+await browser.close();
+web.kill();
+api.close();
+
+console.log(out.join('\n'));
+console.log(`\n${'═'.repeat(62)}`);
+console.log(`  ${pass} passed   ${fail} failed   ${pass + fail} total`);
+console.log('═'.repeat(62));
+process.exit(fail ? 1 : 0);

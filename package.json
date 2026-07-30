@@ -1,0 +1,55 @@
+{
+  "name": "citadel",
+  "version": "1.0.0",
+  "description": "CITADEL \u2014 Unified Access Fabric. Governance-first remote access for Windows, Linux and macOS.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "api": "node packages/api/src/server.mjs",
+    "agent": "node packages/agent/src/agent.mjs",
+    "test": "node scripts/check-migrations.mjs && node tests/db.test.mjs && node tests/api.test.mjs && node tests/auth.test.mjs && node tests/llm.test.mjs && node tests/agent.test.mjs && node tests/phase1.test.mjs && node tests/phase2.test.mjs && node tests/phase3.test.mjs && node tests/phase4.test.mjs && node tests/phase4b.test.mjs && node tests/phase5.test.mjs && node tests/phase6.test.mjs && node tests/fleet.test.mjs && node tests/console.test.mjs && node tests/screens.test.mjs && node tests/docs.test.mjs && node tests/browser.test.mjs && node tests/a11y.test.mjs && node tests/postgres.test.mjs",
+    "test:db": "node tests/db.test.mjs",
+    "test:api": "node tests/api.test.mjs",
+    "test:agent": "node tests/agent.test.mjs",
+    "db:deploy": "node scripts/supabase-deploy.mjs",
+    "db:check": "node scripts/supabase-deploy.mjs --check",
+    "test:phase1": "node tests/phase1.test.mjs",
+    "test:console": "node tests/console.test.mjs",
+    "console": "node scripts/serve-console.mjs",
+    "test:phase2": "node tests/phase2.test.mjs",
+    "test:phase3": "node tests/phase3.test.mjs",
+    "test:phase4": "node tests/phase4.test.mjs",
+    "test:phase4b": "node tests/phase4b.test.mjs",
+    "test:phase5": "node tests/phase5.test.mjs",
+    "test:docs": "node tests/docs.test.mjs",
+    "docs:build": "cd ../Citadel-Docs && node _generators/build.mjs",
+    "docs:check": "cd ../Citadel-Docs && node _generators/driftcheck.mjs",
+    "test:screens": "node tests/screens.test.mjs",
+    "test:browser": "node tests/browser.test.mjs",
+    "test:phase6": "node tests/phase6.test.mjs",
+    "start": "node scripts/demo.mjs",
+    "demo": "node scripts/demo.mjs",
+    "test:a11y": "node tests/a11y.test.mjs",
+    "a11y:audit": "node scripts/a11y-audit.mjs",
+    "test:fleet": "node tests/fleet.test.mjs",
+    "db:rehearse": "node scripts/check-migrations.mjs",
+    "test:auth": "node tests/auth.test.mjs",
+    "test:llm": "node tests/llm.test.mjs",
+    "build:console": "node scripts/build-console.mjs",
+    "go-live": "node scripts/go-live.mjs",
+    "add-admin": "node scripts/add-admin.mjs",
+    "test:postgres": "node tests/postgres.test.mjs"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.45.0",
+    "postgres": "^3.4.4"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.5.4",
+    "axe-core": "^4.12.1",
+    "playwright": "^1.62.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

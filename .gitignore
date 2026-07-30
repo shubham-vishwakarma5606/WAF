@@ -1,0 +1,41 @@
+# Dependencies
+node_modules/
+.npm/
+
+# Secrets — never commit these.
+# .env.example IS committed; it documents the variables with placeholder
+# values. Anything holding a real credential must not be.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+!packages/**/*.key.example
+
+# Generated at deploy time by scripts/build-console.mjs from
+# CITADEL_API_URL. Committing it would pin every deployment to whichever
+# API the last person happened to build against.
+packages/console/config.js
+
+# Test and build artefacts
+coverage/
+dist/
+build/
+out/
+*.log
+.cache/
+test-results/
+playwright-report/
+
+# Local database scratch
+*.sqlite
+*.sqlite3
+pgdata/
+
+# Editors and OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~

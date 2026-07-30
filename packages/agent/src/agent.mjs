@@ -1,0 +1,184 @@
+#!/usr/bin/env node
+/**
+ * CITADEL Host Agent — one binary, three platforms.
+ *
+ *   enroll → heartbeat → poll jobs → execute → report → collect telemetry
+ *
+ * Runs as a Windows Service, a systemd unit, or a macOS LaunchDaemon.
+ * Nothing in this loop branches on OS: the platform module and the
+ * server-side planner absorb every difference.
+ */
+import os from 'node:os';
+import { platform, detectPlatform, execStep } from './platform/index.mjs';
+import { TelemetryCollector } from './collectors/telemetry.mjs';
+
+const API      = process.env.CITADEL_API   || 'http://127.0.0.1:8787';
+const TOKEN    = process.env.CITADEL_TOKEN || 'dev-service-token';
+const TENANT   = process.env.CITADEL_TENANT;
+const HOSTNAME = process.env.CITADEL_HOSTNAME || os.hostname();
+const POOL     = process.env.CITADEL_POOL;
+const INTERVAL = Number(process.env.CITADEL_INTERVAL_MS || 15000);
+const DRY_RUN  = process.env.CITADEL_DRY_RUN === '1';
+
+const log = (...a) => console.log(new Date().toISOString(), '[agent]', ...a);
+
+async function api(path, { method = 'GET', body } = {}) {
+  const res = await fetch(`${API}${path}`, {
+    method,
+    headers: {
+      'authorization': `Bearer ${TOKEN}`,
+      'x-tenant-id': TENANT ?? '',
+      'content-type': 'application/json'
+    },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const text = await res.text();
+  let json; try { json = text ? JSON.parse(text) : null; } catch { json = { raw: text }; }
+  if (!res.ok) throw new Error(`${method} ${path} → ${res.status} ${json?.detail ?? text}`);
+  return json;
+}
+
+export async function enroll() {
+  const p = platform();
+  const info = await p.osInfo();
+  const caps = await p.capabilities();
+  const host = await api('/v1/agent/enroll', {
+    method: 'POST',
+    body: { hostname: HOSTNAME, pool: POOL, agent_version: '4.2.1',
+            capabilities: caps, ...info }
+  });
+  log(`enrolled ${HOSTNAME} as ${info.os_family} (${info.distro ?? info.os_version}, ${info.arch})`);
+  return host;
+}
+
+export async function heartbeat() {
+  const load = os.loadavg()[0] / Math.max(1, os.cpus().length);
+  const memFree = os.freemem() / os.totalmem();
+  const health = Math.max(0, Math.min(100,
+    Math.round(100 - load * 40 - (memFree < 0.15 ? 30 : 0))));
+  return api('/v1/agent/heartbeat', {
+    method: 'POST', body: { hostname: HOSTNAME, health_score: health }
+  });
+}
+
+/**
+ * Execute a provisioning job. The plan arrives pre-rendered for THIS platform,
+ * so the agent only substitutes secrets and runs the steps in order.
+ */
+export async function runJob(job, { dryRun = DRY_RUN } = {}) {
+  const fam = job.os_family ?? detectPlatform();
+  log(`job ${job.id} ${job.operation} (${fam}) — ${job.plan.length} step(s)`);
+  const results = [];
+
+  for (const step of job.plan) {
+    let cmd = typeof step === 'string' ? step : (step.args ?? '');
+    // secret substitution happens on the host, never in transit or in the DB
+    if (cmd.includes('$PLAINTEXT') || cmd.includes('$SecurePw')) {
+      const secret = job.payload?.password ?? process.env.CITADEL_JOB_SECRET ?? '<vaulted>';
+      cmd = cmd.replaceAll('$PLAINTEXT', secret).replaceAll('$SecurePw', secret);
+    }
+    const r = await execStep(cmd, { dryRun, family: fam });
+    results.push(r);
+    if (r.ok === false && !dryRun) {
+      await api(`/v1/agent/jobs/${job.id}/result`, {
+        method: 'POST', body: { success: false, error: r.error, result: { steps: results } }
+      });
+      return { ok: false, results };
+    }
+  }
+
+  await api(`/v1/agent/jobs/${job.id}/result`, {
+    method: 'POST', body: { success: true, result: { steps: results, dry_run: dryRun } }
+  });
+  return { ok: true, results };
+}
+
+export async function pollJobs() {
+  const { jobs } = await api(`/v1/agent/jobs?hostname=${encodeURIComponent(HOSTNAME)}`);
+  for (const j of jobs) await runJob(j);
+  return jobs.length;
+}
+
+/** Local security posture scan — feeds the signature engine. */
+export async function securityScan({ dryRun = DRY_RUN } = {}) {
+  const p = platform();
+  const out = [];
+  for (const c of p.securityChecks) {
+    const r = await execStep(c.cmd, { dryRun });
+    out.push({ id: c.id, name: c.name, result: r.stdout ?? r.would_run ?? r.error ?? null });
+  }
+  return out;
+}
+
+/**
+ * EDR telemetry. Spools locally when the control plane is unreachable and
+ * replays in order on reconnection, so a sequence gap always means genuine
+ * loss rather than a network blip.
+ */
+let collector = null;
+export function getCollector() {
+  if (!collector) collector = new TelemetryCollector({ hostname: HOSTNAME });
+  return collector;
+}
+
+export async function sendEdrTelemetry({ full = false } = {}) {
+  const c = getCollector();
+  const fresh = await c.sample({ full });
+  const queued = c.drainSpool();
+  const batch = [...queued, ...fresh];   // spooled events replay first, in order
+  if (!batch.length) return { accepted: 0, spooled: 0 };
+
+  try {
+    const r = await api('/v1/agent/telemetry/events', {
+      method: 'POST', body: { hostname: HOSTNAME, events: batch }
+    });
+    if (r.gap) log(`server reported a telemetry gap: ${r.gap.from}-${r.gap.to}`);
+    return { accepted: r.accepted, detections: r.detections_raised ?? 0, spooled: 0 };
+  } catch (e) {
+    const n = c.spool(batch);
+    log(`telemetry send failed (${e.message}); spooled ${n}, depth ${c.spoolDepth()}`);
+    return { accepted: 0, spooled: n, error: e.message };
+  }
+}
+
+export async function sendTelemetry() {
+  const p = platform();
+  const sessions = await p.sessions();
+  return api('/v1/agent/telemetry', {
+    method: 'POST',
+    body: {
+      hostname: HOSTNAME,
+      metrics: [],
+      signals: [],
+      host_stats: {
+        load: os.loadavg(), free_mem_mb: Math.round(os.freemem() / 1048576),
+        uptime_s: Math.round(os.uptime()), local_sessions: sessions.length
+      }
+    }
+  });
+}
+
+export async function main() {
+  const p = platform();
+  log(`starting on ${p.family} — API ${API}${DRY_RUN ? ' [DRY RUN]' : ''}`);
+  await enroll();
+
+  const tick = async () => {
+    try {
+      await heartbeat();
+      const n = await pollJobs();
+      if (n) log(`processed ${n} job(s)`);
+      await sendTelemetry();
+      const t = await sendEdrTelemetry();
+      if (t.accepted) log(`telemetry: ${t.accepted} event(s)` +
+        (t.detections ? `, ${t.detections} detection(s) raised` : ''));
+    } catch (e) { log('cycle error:', e.message); }
+  };
+
+  await tick();
+  const timer = setInterval(tick, INTERVAL);
+  const stop = () => { clearInterval(timer); log('shutting down'); process.exit(0); };
+  process.on('SIGINT', stop); process.on('SIGTERM', stop);
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) main();
