@@ -1,0 +1,115 @@
+# Render blueprint for the CITADEL API.
+#
+# Render's free web service tier keeps a real Node process running, which is
+# what this API needs — see the long note in netlify.toml for why serverless
+# does not work here.
+#
+# ── The one free-tier caveat that matters ─────────────────────────────────
+#
+# A free Render service SLEEPS after 15 minutes with no inbound request, and
+# takes roughly 30–60 seconds to wake. For a console that is merely annoying.
+# For AGENTS it is worse than annoying: an agent heartbeat that times out
+# against a sleeping API looks identical to an agent that has stopped
+# reporting, and the fleet view will show healthy machines as unreachable.
+#
+# Two ways out, both free:
+#   - Keep it warm: a cron-job.org or GitHub Actions schedule hitting /health
+#     every 10 minutes. Costs nothing, uses ~4,300 requests/month.
+#   - Use Koyeb's free tier instead, which does not sleep.
+#
+# The agent already tolerates this — it spools telemetry locally and replays
+# on reconnect — but the fleet view will still show the gap, honestly, because
+# that is what the heartbeat data says.
+#
+# ── Prerequisite ──────────────────────────────────────────────────────────
+#
+# Render deploys from Git. This project has no repository yet, so before any
+# of this works:
+#
+#     git init && git add -A && git commit -m "CITADEL"
+#     gh repo create citadel --private --source=. --push
+#     # or: create a repo on GitHub and `git remote add origin ... && git push`
+#
+# Check .gitignore excludes node_modules and any .env before the first commit.
+# Nothing in this file is secret — every credential is `sync: false`, which
+# makes Render prompt for it and keeps it out of the repository.
+#
+# Deploy: Render dashboard → New → Blueprint → point at this repo.
+
+services:
+  - type: web
+    name: citadel-api
+    runtime: node
+    plan: free
+    # Singapore is Render's closest free region to Mumbai (~60ms). Your
+    # Supabase project is in ap-south-1 (Mumbai), so there is ~60ms of
+    # unavoidable latency between the API and the database on free tiers —
+    # Render has no Indian region. Fine for a console, noticeable on a
+    # request that makes many round trips.
+    region: singapore
+    branch: main
+    buildCommand: npm ci --omit=dev
+    startCommand: node packages/api/src/server.mjs
+    # /health runs a real query against Postgres and returns 503 when the
+    # database is unreachable, so Render will NOT route traffic to an API
+    # that cannot serve it. /healthz is liveness only (is the process up).
+    healthCheckPath: /health
+
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+
+      # Closes the `dev:<upn>` back door on its own, even if SUPABASE_JWT_*
+      # were somehow unset. Belt and braces: either alone fails open.
+      - key: NODE_ENV
+        value: production
+
+      - key: PORT
+        value: "8787"
+
+      # ── Set these in the Render dashboard, not here ──────────────────────
+      # Marked sync:false so Render prompts for them and never stores them in
+      # the repository.
+
+      # Supabase POOLED connection, port 6543. The direct 5432 port is for
+      # migrations only — pointing the API at it will exhaust Supabase's
+      # connection limit under any real concurrency.
+      - key: DATABASE_URL
+        sync: false
+
+      # Supabase Auth. Set ONE of these:
+      #   SUPABASE_JWT_SECRET  legacy HS256 projects
+      #   SUPABASE_JWKS_URL    https://<ref>.supabase.co/auth/v1/.well-known/jwks.json
+      # Current Supabase projects sign with ES256 via JWKS. Legacy projects
+      # use an HS256 shared secret. Set whichever yours has — JWKS wins if
+      # both are present, and leaving the secret unset is one less thing to
+      # leak. Check: https://<ref>.supabase.co/auth/v1/.well-known/jwks.json
+      - key: SUPABASE_JWKS_URL
+        sync: false
+      - key: SUPABASE_JWT_SECRET
+        sync: false
+      # https://<ref>.supabase.co/auth/v1 — without this, a validly signed
+      # token from ANY other Supabase project authenticates here.
+      - key: SUPABASE_JWT_ISSUER
+        sync: false
+      - key: SUPABASE_JWT_AUDIENCE
+        value: authenticated
+
+      # The bearer token host agents present. Generate with:
+      #   openssl rand -hex 32
+      - key: CITADEL_SERVICE_TOKEN
+        generateValue: true
+
+      # The console's real origin, comma separated. Leaving this unset falls
+      # back to localhost, which means the deployed console cannot reach the
+      # API — the exact defect that survived 1,706 passing tests because every
+      # test called the API from Node rather than a browser.
+      - key: CITADEL_CORS_ORIGINS
+        sync: false
+
+      # Optional: an LLM key turns the Copilot from extractive to generative.
+      # It works without one and says so on screen.
+      - key: CITADEL_LLM_PROVIDER
+        sync: false
+      - key: CITADEL_LLM_API_KEY
+        sync: false
