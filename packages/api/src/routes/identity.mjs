@@ -145,7 +145,15 @@ export function registerIdentity({ route, requirePerm, HttpError }) {
     const rows = await q(
       `select p.key, p.risk, citadel.has_permission($1, p.key) granted
          from citadel.permission p order by p.category, p.key`, [ctx.principalId]);
-    return { principal_id: ctx.principalId, service_role: !!ctx.serviceRole, permissions: rows };
+    const roles = ctx.principalId ? await q(
+      `select r.name from citadel.admin_role_assignment a
+         join citadel.admin_role r on r.id = a.role_id
+        where a.principal_id = $1`, [ctx.principalId]) : [];
+    return { principal_id: ctx.principalId, service_role: !!ctx.serviceRole,
+             upn: ctx.upn ?? null, display_name: ctx.displayName ?? null,
+             roles: roles.map(r => r.name),
+             is_admin: !!ctx.serviceRole || roles.some(r => r.name === 'Super Admin'),
+             permissions: rows };
   });
 
   route('GET', '/v1/approvals', async ({ q, ctx, query }) => {

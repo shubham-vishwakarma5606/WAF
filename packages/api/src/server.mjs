@@ -23,6 +23,7 @@ import { registerLicense }    from './routes/license.mjs';
 import { registerMsp }        from './routes/msp.mjs';
 import { registerAudit }      from './routes/audit.mjs';
 import { registerAgent }      from './routes/agent.mjs';
+import { registerAuth }       from './routes/auth.mjs';
 import { registerEndpoint }   from './routes/endpoint.mjs';
 import { registerAntivirus }  from './routes/antivirus.mjs';
 import { registerDashboard }  from './routes/dashboard.mjs';
@@ -156,6 +157,30 @@ async function resolveContext(req) {
       crypto.timingSafeEqual(Buffer.from(token), Buffer.from(svc))) {
     return { serviceRole: true, tenantId: tenantHeader, principalId: null,
              displayName: 'service' };
+  }
+
+  // Console session bears — issued by POST /v1/auth/login, stored as sha256
+  // only. These are real credentials verified against the database on every
+  // request, so they are honoured in every environment (unlike dev: tokens).
+  if (token.startsWith('ctdl_sess_')) {
+    const hash = crypto.createHash('sha256').update(token).digest('hex');
+    const rows = await raw(
+      `select p.id, p.tenant_id, p.display_name, p.upn, p.enabled,
+              s.expires_at, s.revoked_at
+         from citadel.auth_session s
+         join citadel.principal p on p.id = s.principal_id
+        where s.token_hash = $1`, [hash]);
+    const s = rows[0];
+    // Same reason for every refusal: which check failed is information an
+    // attacker should not get and the audit trail already has.
+    if (!s || s.revoked_at || new Date(s.expires_at) < new Date() || !s.enabled)
+      throw new HttpError(401, 'unauthorized', 'session is invalid, expired or revoked');
+    return {
+      serviceRole: false,
+      tenantId: tenantHeader || s.tenant_id,
+      principalId: s.id, displayName: s.display_name, upn: s.upn,
+      authKind: 'session'
+    };
   }
 
   const cfg = jwtConfig();
@@ -317,7 +342,8 @@ registerThreat({ route, requirePerm, requireApprovalIfCritical, HttpError });
 registerLicense({ route, requirePerm, HttpError });
 registerMsp({ route, requirePerm, requireApprovalIfCritical, HttpError });
 registerAudit({ route, requirePerm, HttpError });
-registerAgent({ route, HttpError });
+registerAuth({ route, HttpError });
+registerAgent({ route, requirePerm, requireApprovalIfCritical, HttpError });
 registerEndpoint({ route, requirePerm, requireApprovalIfCritical, HttpError });
 registerAntivirus({ route, requirePerm, requireApprovalIfCritical, HttpError });
 registerDashboard({ route, requirePerm, HttpError });

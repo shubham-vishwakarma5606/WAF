@@ -254,6 +254,34 @@ export function platform(family = detectPlatform()) {
   return p;
 }
 
+/**
+ * Commands that remove the agent service on each platform, in order.
+ *
+ * Rendered host-side for the same reason provisioning plans are rendered
+ * server-side: exactly one place in the codebase knows how each OS unregisters
+ * a service, and the job loop stays platform-free.
+ */
+export function uninstallPlan(family = detectPlatform()) {
+  switch (family) {
+    case 'windows': return [
+      'Stop-Service -Name "CitadelAgent" -Force -ErrorAction SilentlyContinue',
+      'Set-Service -Name "CitadelAgent" -StartupType Disabled',
+      'sc.exe delete CitadelAgent'
+    ];
+    case 'linux': return [
+      'systemctl stop citadel-agent.service',
+      'systemctl disable citadel-agent.service',
+      'rm -f /etc/systemd/system/citadel-agent.service',
+      'systemctl daemon-reload'
+    ];
+    case 'macos': return [
+      'launchctl bootout system /Library/LaunchDaemons/com.citadel.agent.plist || true',
+      'rm -f /Library/LaunchDaemons/com.citadel.agent.plist'
+    ];
+    default: throw new Error(`unsupported platform: ${family}`);
+  }
+}
+
 /** Execute one shell step on the current platform. */
 export async function execStep(cmd, { dryRun = false, family = detectPlatform() } = {}) {
   const p = platform(family);

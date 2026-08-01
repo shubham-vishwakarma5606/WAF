@@ -7,10 +7,12 @@
   "scripts": {
     "api": "node packages/api/src/server.mjs",
     "agent": "node packages/agent/src/agent.mjs",
-    "test": "node scripts/check-migrations.mjs && node tests/db.test.mjs && node tests/api.test.mjs && node tests/auth.test.mjs && node tests/llm.test.mjs && node tests/agent.test.mjs && node tests/phase1.test.mjs && node tests/phase2.test.mjs && node tests/phase3.test.mjs && node tests/phase4.test.mjs && node tests/phase4b.test.mjs && node tests/phase5.test.mjs && node tests/phase6.test.mjs && node tests/fleet.test.mjs && node tests/console.test.mjs && node tests/screens.test.mjs && node tests/docs.test.mjs && node tests/browser.test.mjs && node tests/a11y.test.mjs && node tests/postgres.test.mjs",
+    "test": "node scripts/check-migrations.mjs && node tests/db.test.mjs && node tests/api.test.mjs && node tests/auth.test.mjs && node tests/auth-local.test.mjs && node tests/agent-jobs.test.mjs && node tests/llm.test.mjs && node tests/agent.test.mjs && node tests/phase1.test.mjs && node tests/phase2.test.mjs && node tests/phase3.test.mjs && node tests/phase4.test.mjs && node tests/phase4b.test.mjs && node tests/phase5.test.mjs && node tests/phase6.test.mjs && node tests/fleet.test.mjs && node tests/console.test.mjs && node tests/console-gate.test.mjs && node tests/screens.test.mjs && node tests/docs.test.mjs && node tests/browser.test.mjs && node tests/a11y.test.mjs && node tests/postgres.test.mjs",
     "test:db": "node tests/db.test.mjs",
     "test:api": "node tests/api.test.mjs",
     "test:agent": "node tests/agent.test.mjs",
+    "test:agentjobs": "node tests/agent-jobs.test.mjs",
+    "test:authlocal": "node tests/auth-local.test.mjs",
     "db:deploy": "node scripts/supabase-deploy.mjs",
     "db:check": "node scripts/supabase-deploy.mjs --check",
     "test:phase1": "node tests/phase1.test.mjs",
@@ -22,8 +24,8 @@
     "test:phase4b": "node tests/phase4b.test.mjs",
     "test:phase5": "node tests/phase5.test.mjs",
     "test:docs": "node tests/docs.test.mjs",
-    "docs:build": "cd ../Citadel-Docs && node _generators/build.mjs",
-    "docs:check": "cd ../Citadel-Docs && node _generators/driftcheck.mjs",
+    "docs:build": "cd citadel/Citadel-Docs && node _generators/build.mjs",
+    "docs:check": "cd citadel/Citadel-Docs && node _generators/driftcheck.mjs",
     "test:screens": "node tests/screens.test.mjs",
     "test:browser": "node tests/browser.test.mjs",
     "test:phase6": "node tests/phase6.test.mjs",
@@ -38,7 +40,9 @@
     "build:console": "node scripts/build-console.mjs",
     "go-live": "node scripts/go-live.mjs",
     "add-admin": "node scripts/add-admin.mjs",
-    "test:postgres": "node tests/postgres.test.mjs"
+    "production-reset": "node scripts/production-reset.mjs",
+    "test:postgres": "node tests/postgres.test.mjs",
+    "test:consolegate": "node tests/console-gate.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.0",

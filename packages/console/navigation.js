@@ -8,18 +8,28 @@
  * /v1/me/permissions already tells us what the caller holds. Without joining
  * those two facts, a Helpdesk L1 user sees fourteen menu items that all 403.
  *
- * The decision here is to *disable and explain*, not to hide. Hiding is
- * tempting and wrong: an operator who cannot see a screen assumes the platform
- * lacks the feature and files a support ticket, or worse, concludes the control
- * does not exist. A greyed entry that says "requires cloud.view" tells them
- * exactly what to ask their administrator for.
+ * The decision depends on the kind of screen. The add-on module screens
+ * (XDR, EDR, SOAR, …) are disabled and explained, never hidden. Hiding is
+ * tempting and wrong there: an operator who cannot see a screen assumes the
+ * platform lacks the feature and files a support ticket, or worse, concludes
+ * the control does not exist. A greyed entry that says "requires cloud.view"
+ * tells them exactly what to ask their administrator for.
+ *
+ * The original sixteen admin-console screens follow the stricter rule the
+ * access model now demands: they carry data-perm, and for a NON-admin
+ * operator an entry whose permission they lack is hidden outright —
+ * restricted navigation, not dead affordances. Those screens are
+ * administrative plumbing (roles, licensing, tenants); an operator without
+ * the permission has no legitimate question to ask about them. Super Admins
+ * (is_admin) see the full console; the four-eyes rules still restrain what
+ * they can do.
  *
  * ── 2. Search ─────────────────────────────────────────────────────────────
  * Twenty-two entries across five groups is past the point of scanning. The
  * existing header search box was decorative; it now filters the nav.
  *
  * ── 3. Boot animation ─────────────────────────────────────────────────────
- * 6.2 seconds is charming once and irritating by the tenth reload. It now runs
+ * ~2 seconds is charming once and irritating by the tenth reload. It now runs
  * once per browser session. The replay button still works, because the
  * animation is genuinely good and people demo with it.
  */
@@ -45,20 +55,47 @@
   /* ─────────────────────────────────────────────── permissions and search ── */
 
   let granted = null;      // Set of permission keys the caller holds
+  let isAdmin = true;      // Super Admin sees the whole console
   let filterText = '';
 
   /**
    * Apply permission state to the sidebar.
    *
-   * A screen with no declared permission is always enabled — that covers the
-   * original sixteen, which predate the convention and mostly read data the
-   * session already implies access to.
+   * A registered module screen with no declared permission is always enabled.
+   * An inline admin screen declares one with data-perm: for a non-admin the
+   * entry leaves the sidebar entirely (restricted navigation); for an admin
+   * it stays — admins hold every permission anyway, so in practice nothing
+   * is hidden and nothing locks for them.
    */
   function applyPermissions() {
     if (!granted) return;
     const S = window.CitadelScreens;
+
+    // ── inline admin screens: hidden from non-admins, present for admins ──
+    for (const el of document.querySelectorAll('.nav[data-perm]')) {
+      const need = el.dataset.perm;
+      const ok = granted.has(need);
+      const restricted = !ok && !isAdmin;
+      el.dataset.restricted = restricted ? need : '';
+      el.style.display = restricted ? 'none' : '';
+      if (restricted) el.setAttribute('aria-hidden', 'true');
+      else el.removeAttribute('aria-hidden');
+      // an admin missing a permission still gets the explanation treatment
+      el.classList.toggle('locked', !ok && isAdmin);
+      if (!ok && isAdmin) {
+        el.title = `Requires ${need}`;
+        el.dataset.locked = need;
+        el.setAttribute('aria-disabled', 'true');
+      } else if (!el.dataset.lockedByModule) {
+        el.removeAttribute('title');
+        el.removeAttribute('aria-disabled');
+        delete el.dataset.locked;
+      }
+    }
+
     if (!S) return;
 
+    // ── module screens: disable and explain, for everyone ──
     for (const screen of S.all()) {
       const el = document.querySelector(`.nav[data-p="${screen.id}"]`);
       if (!el) continue;
@@ -69,6 +106,7 @@
       if (!ok) {
         el.title = `Requires ${need} — your role does not grant it`;
         el.dataset.locked = need;
+        el.dataset.lockedByModule = '1';
         // aria-disabled rather than the disabled attribute: the entry stays
         // focusable on purpose, because "you cannot use this and here is the
         // permission you need" is information a keyboard user should reach.
@@ -79,8 +117,10 @@
         el.removeAttribute('aria-disabled');
         el.removeAttribute('aria-describedby');
         delete el.dataset.locked;
+        delete el.dataset.lockedByModule;
       }
     }
+    applyFilter();
   }
 
   /* ─────────────────────────────────────────────── collapsible groups ── */
@@ -162,9 +202,11 @@
       const label = el.textContent.trim().toLowerCase();
       const matches = !q || label.includes(q);
       // searching looks past a collapsed group: hiding a match the user
-      // explicitly searched for would be perverse
+      // explicitly searched for would be perverse. A permission-restricted
+      // entry is the opposite: never re-shown, whatever the search says.
       const hiddenByGroup = !q && el.dataset.groupHidden === '1';
-      el.style.display = (matches && !hiddenByGroup) ? '' : 'none';
+      const restricted = Boolean(el.dataset.restricted);
+      el.style.display = (!restricted && matches && !hiddenByGroup) ? '' : 'none';
     }
 
     for (const heading of document.querySelectorAll('.ng')) {
@@ -200,6 +242,9 @@
       const me = await live.api('/v1/me/permissions');
       granted = new Set((me.permissions || [])
         .filter(p => p.granted).map(p => p.key));
+      // Super Admin / service token: the unrestricted view (no hidden nav)
+      isAdmin = Boolean(me.service_role || me.is_admin
+        || (me.roles || []).includes('Super Admin'));
       // a service token holds everything
       if (me.service_role) granted = null;
       applyPermissions();
@@ -277,8 +322,11 @@
     wireSearch();
     guardLockedNav();
     loadPermissions();
-    // screens mount at ~6.4s; re-apply once they exist
-    setTimeout(() => { applyPermissions(); applyCollapse(); }, 7000);
+    // screens mount shortly after the compressed boot; re-apply once they exist
+    setTimeout(() => { applyPermissions(); applyCollapse(); }, 3200);
+    document.addEventListener('citadel:ready',
+      () => setTimeout(() => { applyPermissions(); applyCollapse(); }, 500),
+      { once: true });
   }
 
   if (document.readyState === 'loading')

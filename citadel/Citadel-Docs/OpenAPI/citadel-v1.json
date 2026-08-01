@@ -42,6 +42,9 @@
       "name": "audit"
     },
     {
+      "name": "auth"
+    },
+    {
       "name": "cloud"
     },
     {
@@ -802,11 +805,443 @@
         }
       }
     },
+    "/v1/agent/jobs/queue": {
+      "get": {
+        "operationId": "getAgentJobsQueue",
+        "summary": "Agent Jobs — the console's job monitor. Newest first, counts included.",
+        "description": "**Permission:** `agent.reports`",
+        "tags": [
+          "agent"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-citadel": {
+          "permissions": [
+            "agent.reports"
+          ],
+          "critical": false,
+          "businessRules": [],
+          "auditEvents": [],
+          "sourceModule": "agent",
+          "generatedFrom": "live-router"
+        }
+      }
+    },
+    "/v1/agent/reports": {
+      "get": {
+        "operationId": "getAgentReports",
+        "summary": "Fetch Reports — scan and inventory output the agents uploaded.",
+        "description": "**Permission:** `agent.reports`",
+        "tags": [
+          "agent"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-citadel": {
+          "permissions": [
+            "agent.reports"
+          ],
+          "critical": false,
+          "businessRules": [],
+          "auditEvents": [],
+          "sourceModule": "agent",
+          "generatedFrom": "live-router"
+        }
+      }
+    },
+    "/v1/agent/reports/{id}": {
+      "get": {
+        "operationId": "getAgentReportsId",
+        "summary": "One report, with the full findings list.",
+        "description": "**Permission:** `agent.reports`\n\n**Enforces:** AGT-BR-02",
+        "tags": [
+          "agent"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-citadel": {
+          "permissions": [
+            "agent.reports"
+          ],
+          "critical": false,
+          "businessRules": [
+            "AGT-BR-02"
+          ],
+          "auditEvents": [],
+          "sourceModule": "agent",
+          "generatedFrom": "live-router"
+        }
+      }
+    },
+    "/v1/agent/scan": {
+      "post": {
+        "operationId": "postAgentScan",
+        "summary": "Scan Host. Queues a scan job; the agent picks it up on its next poll and uploads a report. Nothing runs on the host because this API returned 201 — AGT-BR-01. kind: quick | full | custom (custom requires payload.path).",
+        "description": "**Permission:** `agent.scan`\n\n**Audit events:** `agent.scan_requested`",
+        "tags": [
+          "agent"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-citadel": {
+          "permissions": [
+            "agent.scan"
+          ],
+          "critical": false,
+          "businessRules": [],
+          "auditEvents": [
+            "agent.scan_requested"
+          ],
+          "sourceModule": "agent",
+          "generatedFrom": "live-router"
+        }
+      }
+    },
+    "/v1/agent/tasks": {
+      "get": {
+        "operationId": "getAgentTasks",
+        "summary": "Agents poll here for queued operations; claiming is atomic per host.",
+        "description": "**Service token:** accepted, for agent and collector traffic.",
+        "tags": [
+          "agent"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-citadel": {
+          "permissions": [],
+          "critical": false,
+          "businessRules": [],
+          "auditEvents": [],
+          "sourceModule": "agent",
+          "generatedFrom": "live-router"
+        }
+      }
+    },
+    "/v1/agent/tasks/{id}/result": {
+      "post": {
+        "operationId": "postAgentTasksIdResult",
+        "summary": "Complete a job. A `report` in the result body is persisted to agent_report (AGT-BR-03); a successful uninstall flips the host offline, which is what \"agent gone\" means from the console's point of view.",
+        "description": "**Service token:** accepted, for agent and collector traffic.",
+        "tags": [
+          "agent"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-citadel": {
+          "permissions": [],
+          "critical": false,
+          "businessRules": [],
+          "auditEvents": [],
+          "sourceModule": "agent",
+          "generatedFrom": "live-router"
+        }
+      }
+    },
+    "/v1/agent/tasks/{id}/start": {
+      "post": {
+        "operationId": "postAgentTasksIdStart",
+        "summary": "Mark a claimed job running.",
+        "description": "**Service token:** accepted, for agent and collector traffic.\n\n**Enforces:** AGT-BR-03",
+        "tags": [
+          "agent"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-citadel": {
+          "permissions": [],
+          "critical": false,
+          "businessRules": [
+            "AGT-BR-03"
+          ],
+          "auditEvents": [],
+          "sourceModule": "agent",
+          "generatedFrom": "live-router"
+        }
+      }
+    },
     "/v1/agent/telemetry": {
       "post": {
         "operationId": "postAgentTelemetry",
         "summary": "Telemetry + local security signals from the host.",
-        "description": "**Service token:** accepted, for agent and collector traffic.",
+        "description": "**Service token:** accepted, for agent and collector traffic.\n\n**Enforces:** AGT-BR-01",
         "tags": [
           "agent"
         ],
@@ -857,7 +1292,9 @@
         "x-citadel": {
           "permissions": [],
           "critical": false,
-          "businessRules": [],
+          "businessRules": [
+            "AGT-BR-01"
+          ],
           "auditEvents": [],
           "sourceModule": "agent",
           "generatedFrom": "live-router"
@@ -922,6 +1359,85 @@
           "businessRules": [],
           "auditEvents": [
             "edr.telemetry_gap"
+          ],
+          "sourceModule": "agent",
+          "generatedFrom": "live-router"
+        }
+      }
+    },
+    "/v1/agent/uninstall": {
+      "post": {
+        "operationId": "postAgentUninstall",
+        "summary": "Remote Uninstall. Critical: the first call queues four-eyes approval and returns 202 (AGT-BR-02). Only once a second principal approves — and the requester re-issues with approval_id — does the uninstall job exist.",
+        "description": "**Permission:** `agent.uninstall`\n\n**Four-eyes:** this permission is `critical`. The first call returns **202** and queues an approval; a *different* principal must approve it; the action is then performed by re-issuing the call with `approval_id`. Approvals are single-use.\n\n**Audit events:** `agent.uninstall_requested`",
+        "tags": [
+          "agent"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created"
+          },
+          "202": {
+            "description": "Queued for four-eyes approval — the action has NOT been performed. Re-issue the request with `approval_id` once a second principal has approved it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalQueued"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-citadel": {
+          "permissions": [
+            "agent.uninstall"
+          ],
+          "critical": true,
+          "businessRules": [],
+          "auditEvents": [
+            "agent.uninstall_requested"
           ],
           "sourceModule": "agent",
           "generatedFrom": "live-router"
@@ -2023,6 +2539,626 @@
           "businessRules": [],
           "auditEvents": [],
           "sourceModule": "audit",
+          "generatedFrom": "live-router"
+        }
+      }
+    },
+    "/v1/auth/2fa/disable": {
+      "post": {
+        "operationId": "postAuth2faDisable",
+        "summary": "Turn 2FA off from a signed-in, second-factor-verified session.",
+        "description": "**Audit events:** `auth.mfa_disabled`",
+        "tags": [
+          "auth"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-citadel": {
+          "permissions": [],
+          "critical": false,
+          "businessRules": [],
+          "auditEvents": [
+            "auth.mfa_disabled"
+          ],
+          "sourceModule": "auth",
+          "generatedFrom": "live-router"
+        }
+      }
+    },
+    "/v1/auth/2fa/enable": {
+      "post": {
+        "operationId": "postAuth2faEnable",
+        "summary": "Prove possession of the secret; enrolment becomes active.",
+        "description": "**Audit events:** `auth.mfa_enabled`",
+        "tags": [
+          "auth"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-citadel": {
+          "permissions": [],
+          "critical": false,
+          "businessRules": [],
+          "auditEvents": [
+            "auth.mfa_enabled"
+          ],
+          "sourceModule": "auth",
+          "generatedFrom": "live-router"
+        }
+      }
+    },
+    "/v1/auth/2fa/setup": {
+      "get": {
+        "operationId": "getAuth2faSetup",
+        "summary": "Start TOTP enrolment: a fresh secret, unconfirmed until enable proves it.",
+        "tags": [
+          "auth"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-citadel": {
+          "permissions": [],
+          "critical": false,
+          "businessRules": [],
+          "auditEvents": [],
+          "sourceModule": "auth",
+          "generatedFrom": "live-router"
+        }
+      }
+    },
+    "/v1/auth/login": {
+      "post": {
+        "operationId": "postAuthLogin",
+        "summary": "Sign in with a local console credential. Returns a session bearer, or `{requires_2fa:true, challenge}` when the account has TOTP enrolled — complete with POST /v1/auth/login/2fa.",
+        "description": "**Enforces:** UTH-BR-01, UTH-BR-02\n\n**Audit events:** `auth.login_failed`, `auth.account_locked`, `auth.mfa_challenge_issued`, `auth.login_succeeded`\n\n**Unauthenticated.** No credential required.",
+        "tags": [
+          "auth"
+        ],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "x-citadel": {
+          "permissions": [],
+          "critical": false,
+          "businessRules": [
+            "UTH-BR-01",
+            "UTH-BR-02"
+          ],
+          "auditEvents": [
+            "auth.login_failed",
+            "auth.account_locked",
+            "auth.mfa_challenge_issued",
+            "auth.login_succeeded"
+          ],
+          "sourceModule": "auth",
+          "generatedFrom": "live-router"
+        }
+      }
+    },
+    "/v1/auth/login/2fa": {
+      "post": {
+        "operationId": "postAuthLogin2fa",
+        "summary": "Complete a sign-in that was held for a second factor. Single-use.",
+        "description": "**Audit events:** `auth.mfa_failed`, `auth.login_succeeded`\n\n**Unauthenticated.** No credential required.",
+        "tags": [
+          "auth"
+        ],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "x-citadel": {
+          "permissions": [],
+          "critical": false,
+          "businessRules": [],
+          "auditEvents": [
+            "auth.mfa_failed",
+            "auth.login_succeeded"
+          ],
+          "sourceModule": "auth",
+          "generatedFrom": "live-router"
+        }
+      }
+    },
+    "/v1/auth/logout": {
+      "post": {
+        "operationId": "postAuthLogout",
+        "summary": "Sign out: revoke exactly this bearer.",
+        "description": "**Audit events:** `auth.logout`",
+        "tags": [
+          "auth"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-citadel": {
+          "permissions": [],
+          "critical": false,
+          "businessRules": [],
+          "auditEvents": [
+            "auth.logout"
+          ],
+          "sourceModule": "auth",
+          "generatedFrom": "live-router"
+        }
+      }
+    },
+    "/v1/auth/password": {
+      "post": {
+        "operationId": "postAuthPassword",
+        "summary": "Change your own password. Other sessions die; this one survives.",
+        "description": "**Audit events:** `auth.password_changed`",
+        "tags": [
+          "auth"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-citadel": {
+          "permissions": [],
+          "critical": false,
+          "businessRules": [],
+          "auditEvents": [
+            "auth.password_changed"
+          ],
+          "sourceModule": "auth",
+          "generatedFrom": "live-router"
+        }
+      }
+    },
+    "/v1/auth/password/forgot": {
+      "post": {
+        "operationId": "postAuthPasswordForgot",
+        "summary": "Begin a reset. Same answer either way (Auth-BR-05).",
+        "description": "**Audit events:** `auth.password_reset_requested`\n\n**Unauthenticated.** No credential required.",
+        "tags": [
+          "auth"
+        ],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "x-citadel": {
+          "permissions": [],
+          "critical": false,
+          "businessRules": [],
+          "auditEvents": [
+            "auth.password_reset_requested"
+          ],
+          "sourceModule": "auth",
+          "generatedFrom": "live-router"
+        }
+      }
+    },
+    "/v1/auth/password/reset": {
+      "post": {
+        "operationId": "postAuthPasswordReset",
+        "summary": "Complete a reset. Revokes every existing session on success.",
+        "description": "**Audit events:** `auth.password_reset`\n\n**Unauthenticated.** No credential required.",
+        "tags": [
+          "auth"
+        ],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "x-citadel": {
+          "permissions": [],
+          "critical": false,
+          "businessRules": [],
+          "auditEvents": [
+            "auth.password_reset"
+          ],
+          "sourceModule": "auth",
+          "generatedFrom": "live-router"
+        }
+      }
+    },
+    "/v1/auth/register": {
+      "post": {
+        "operationId": "postAuthRegister",
+        "summary": "Create-account from the login screen. Creates a DISABLED principal and its credential; an administrator enables it. Responds identically when the address is already registered — the existence of an account is not public information.",
+        "description": "**Audit events:** `auth.registration_requested`\n\n**Unauthenticated.** No credential required.",
+        "tags": [
+          "auth"
+        ],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "x-citadel": {
+          "permissions": [],
+          "critical": false,
+          "businessRules": [],
+          "auditEvents": [
+            "auth.registration_requested"
+          ],
+          "sourceModule": "auth",
+          "generatedFrom": "live-router"
+        }
+      }
+    },
+    "/v1/auth/session": {
+      "get": {
+        "operationId": "getAuthSession",
+        "summary": "Who am I, right now? The console calls this after storing its token.",
+        "description": "**Service token:** accepted, for agent and collector traffic.",
+        "tags": [
+          "auth"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-citadel": {
+          "permissions": [],
+          "critical": false,
+          "businessRules": [],
+          "auditEvents": [],
+          "sourceModule": "auth",
           "generatedFrom": "live-router"
         }
       }

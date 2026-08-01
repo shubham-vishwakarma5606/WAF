@@ -94,6 +94,45 @@ body{background:var(--bg);color:var(--tx);font:13px/1.5 -apple-system,BlinkMacSy
 .bskip:hover{color:var(--tx2)}
 .bprog{position:absolute;top:0;left:0;height:2px;width:0;background:var(--grad);z-index:6;transition:width .3s linear}
 
+/* ══════════════ LOGIN ══════════════ */
+#login{position:fixed;inset:0;z-index:9000;display:none;place-items:center;overflow:auto;
+  background:radial-gradient(ellipse at 50% 42%,#0f1620 0%,#070a0e 72%)}
+#login.on{display:grid}
+.lcard{width:min(430px,94vw);background:rgba(18,24,33,.92);border:1px solid var(--line);
+  border-radius:14px;padding:30px 32px 26px;position:relative;backdrop-filter:blur(8px);
+  box-shadow:0 24px 80px rgba(0,0,0,.5)}
+.lcard:before{content:"";position:absolute;top:0;left:0;right:0;height:2px;background:var(--grad);border-radius:14px 14px 0 0}
+.lbrand{display:flex;align-items:center;gap:11px;margin-bottom:4px}
+.lbrand .lg{width:34px;height:34px;font-size:15px}
+.lbrand b{font-size:16px;letter-spacing:3px}
+.lbrand small{display:block;font-size:9px;color:var(--tx3);letter-spacing:1.6px}
+.lsub{color:var(--tx2);font-size:12px;margin:8px 0 18px}
+.lfield{margin-bottom:13px}
+.lfield label{display:block;font:600 10.5px ui-monospace,monospace;text-transform:uppercase;
+  letter-spacing:.08em;color:var(--tx3);margin-bottom:5px}
+.lfield input{width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:8px;
+  padding:9px 12px;color:var(--tx);font:13px inherit}
+.lfield input:focus{outline:2px solid var(--focus);outline-offset:1px;border-color:var(--acc)}
+.lerr{display:none;border:1px solid rgba(248,81,73,.45);background:rgba(248,81,73,.08);
+  color:var(--crit-tx);border-radius:8px;padding:8px 12px;font-size:12px;margin-bottom:13px}
+.lerr.on{display:block}
+.lok{display:none;border:1px solid rgba(63,185,80,.45);background:rgba(63,185,80,.08);
+  color:var(--ok);border-radius:8px;padding:8px 12px;font-size:12px;margin-bottom:13px}
+.lok.on{display:block}
+.lgo{width:100%;padding:10px;font-size:13.5px;margin-top:4px}
+.lgo .spin{display:inline-block;animation:spin 1s linear infinite}
+.llinks{display:flex;justify-content:space-between;gap:10px;margin-top:15px;flex-wrap:wrap}
+.llinks button{background:none;border:0;color:var(--acc);cursor:pointer;font:11.5px inherit;padding:2px 0}
+.llinks button:hover{text-decoration:underline}
+.lpane{display:none}.lpane.on{display:block}
+.lhint{margin-top:18px;padding-top:14px;border-top:1px solid var(--line);color:var(--tx3);font-size:10.8px;line-height:1.55}
+.lhint code{color:var(--tx2);background:var(--panel2);padding:1px 5px;border-radius:4px}
+.lproto{display:block;text-align:center;margin-top:12px;color:var(--tx3);font-size:11px;
+  background:none;border:0;width:100%;cursor:pointer;padding:4px}
+.lproto:hover{color:var(--tx2)}
+.ltwofa input{letter-spacing:8px;font:600 20px ui-monospace,monospace;text-align:center}
+.lfoot{margin-top:16px;text-align:center;color:#3d4a5a;font:10px ui-monospace,monospace;letter-spacing:1px}
+
 /* ══════════════ APP SHELL ══════════════ */
 .app{display:grid;grid-template-columns:224px 1fr;min-height:100vh;opacity:0;transition:opacity .5s ease .2s}
 .app.on{opacity:1}
@@ -281,6 +320,9 @@ input.f:focus,select.f:focus,textarea.f:focus{outline:none;border-color:var(--ac
 </style>
 <!-- must load before the inline script: it decides whether boot() plays -->
 <script src="./navigation.js"></script>
+<!-- the access gate. Also must load before the inline script: the portal
+     asks CitadelAuth whether it may boot at all. -->
+<script src="./auth.js"></script>
 </head>
 <body>
 
@@ -333,33 +375,136 @@ input.f:focus,select.f:focus,textarea.f:focus{outline:none;border-color:var(--ac
   <div class="bskip" id="bskip">[ SKIP ▸ ]</div>
 </div>
 
+<!-- ══════════════════ LOGIN ══════════════════
+     The console is gated: no sessions, hosts or audit data render until the
+     caller holds a Citadel session bearer (ctdl_sess_…). Five panes — sign
+     in, two-factor, create user, forgot password, reset — all spoken for by
+     auth.js. Markup lives here so the structure is auditable and axe-clean;
+     behaviour lives in auth.js. -->
+<div id="login" role="dialog" aria-modal="true" aria-labelledby="loginTitle">
+  <div class="lcard">
+    <div class="lbrand"><div class="lg" aria-hidden="true">C</div>
+      <div><b id="loginTitle">CITADEL</b><small>UNIFIED ACCESS FABRIC</small></div></div>
+
+    <!-- ── sign in ── -->
+    <form class="lpane on" id="lpSignin" novalidate>
+      <div class="lsub">Sign in to the operations console.</div>
+      <div class="lerr" id="leSignin" role="alert" aria-live="assertive"></div>
+      <div class="lfield"><label for="liUpn">Username</label>
+        <input id="liUpn" name="username" type="text" autocomplete="username"
+               placeholder="shubam" required maxlength="254"></div>
+      <div class="lfield"><label for="liPw">Password</label>
+        <input id="liPw" name="password" type="password" autocomplete="current-password"
+               placeholder="••••••••••" required maxlength="256"></div>
+      <button class="btn p lgo" type="submit" id="liGo">Sign in</button>
+      <div class="llinks">
+        <button type="button" data-lgo="forgot">Forgot password?</button>
+        <button type="button" data-lgo="register">Create new user</button>
+      </div>
+      <div class="lhint" id="loginHint" hidden>
+        First sign-in on a fresh install: <code>shubam</code> / <code>Citadel#2026</code>
+        — the account must rotate that password, and it is the only Super Admin.
+      </div>
+    </form>
+
+    <!-- ── two-factor ── -->
+    <form class="lpane ltwofa" id="lp2fa" novalidate>
+      <div class="lsub">Enter the 6-digit code from your authenticator app.</div>
+      <div class="lerr" id="le2fa" role="alert" aria-live="assertive"></div>
+      <div class="lfield"><label for="liCode">Authentication code</label>
+        <input id="liCode" type="text" inputmode="numeric" pattern="[0-9]*"
+               autocomplete="one-time-code" placeholder="000000"
+               required maxlength="6" aria-describedby="liCodeHint"></div>
+      <div class="lhint" id="liCodeHint">The challenge expires after 5 minutes.</div>
+      <button class="btn p lgo" type="submit" id="liGo2">Verify &amp; sign in</button>
+      <div class="llinks"><button type="button" data-lgo="signin">← Back to sign in</button></div>
+    </form>
+
+    <!-- ── create user ── -->
+    <form class="lpane" id="lpRegister" novalidate>
+      <div class="lsub">Request an account. An administrator activates it — you
+        cannot sign in until then.</div>
+      <div class="lerr" id="leRegister" role="alert" aria-live="assertive"></div>
+      <div class="lok" id="loRegister" role="status"></div>
+      <div class="lfield"><label for="lrUpn">Username or email</label>
+        <input id="lrUpn" type="text" autocomplete="username" placeholder="name@company.com" required maxlength="254"></div>
+      <div class="lfield"><label for="lrName">Display name</label>
+        <input id="lrName" type="text" autocomplete="name" placeholder="Your name" required maxlength="120"></div>
+      <div class="lfield"><label for="lrPw">Password</label>
+        <input id="lrPw" type="password" autocomplete="new-password" required maxlength="256"
+               aria-describedby="lrPwHint"></div>
+      <div class="lhint" id="lrPwHint" style="margin:-6px 0 10px;padding:0;border:0">
+        At least 10 characters with upper, lower case and a digit.</div>
+      <div class="lfield"><label for="lrPw2">Confirm password</label>
+        <input id="lrPw2" type="password" autocomplete="new-password" required maxlength="256"></div>
+      <button class="btn p lgo" type="submit" id="liGo3">Create new user</button>
+      <div class="llinks"><button type="button" data-lgo="signin">← Back to sign in</button></div>
+    </form>
+
+    <!-- ── forgot password ── -->
+    <form class="lpane" id="lpForgot" novalidate>
+      <div class="lsub">We will send a reset link if the account exists. The
+        answer is the same either way — account existence is not public.</div>
+      <div class="lerr" id="leForgot" role="alert" aria-live="assertive"></div>
+      <div class="lok" id="loForgot" role="status"></div>
+      <div class="lfield"><label for="lfUpn">Username</label>
+        <input id="lfUpn" type="text" autocomplete="username" placeholder="shubam" required maxlength="254"></div>
+      <button class="btn p lgo" type="submit" id="liGo4">Send reset link</button>
+      <div class="llinks">
+        <button type="button" data-lgo="signin">← Back to sign in</button>
+        <button type="button" data-lgo="reset">I have a reset code</button>
+      </div>
+    </form>
+
+    <!-- ── reset password ── -->
+    <form class="lpane" id="lpReset" novalidate>
+      <div class="lsub">Choose a new password. Every existing session is signed
+        out when it takes effect.</div>
+      <div class="lerr" id="leReset" role="alert" aria-live="assertive"></div>
+      <div class="lok" id="loReset" role="status"></div>
+      <div class="lfield"><label for="lxTok">Reset code</label>
+        <input id="lxTok" class="mono" type="text" placeholder="ctdl_rst_…" required maxlength="128"></div>
+      <div class="lfield"><label for="lxPw">New password</label>
+        <input id="lxPw" type="password" autocomplete="new-password" required maxlength="256"></div>
+      <div class="lfield"><label for="lxPw2">Confirm new password</label>
+        <input id="lxPw2" type="password" autocomplete="new-password" required maxlength="256"></div>
+      <button class="btn p lgo" type="submit" id="liGo5">Reset password</button>
+      <div class="llinks"><button type="button" data-lgo="signin">← Back to sign in</button></div>
+    </form>
+
+    <button type="button" class="lproto" id="lproto">
+      Continue without signing in — prototype mode (no live data)</button>
+    <div class="lfoot">AUTHORISED OPERATORS ONLY · ALL ACTIVITY IS RECORDED</div>
+  </div>
+</div>
+
 <!-- ══════════════════ APP ══════════════════ -->
 <a class="skip" href="#pages" data-skip>Skip to main content</a>
 <div class="app" id="app">
 <aside class="side" role="navigation" aria-label="Primary" tabindex="0">
   <div class="brand"><div class="lg">C</div><div><b>CITADEL</b><small>UNIFIED ACCESS FABRIC</small></div></div>
-  <button type="button" class="tsel" data-act="switchTenant" aria-label="Switch tenant. Current: Acme India"><div class="r1"><span class="tdot"></span><span id="curTenant">Acme India</span> <span class="dim ml">⇅</span></div><div class="r2" id="curTenantSub">prod · 412 seats · Ultimate</div></button>
+  <button type="button" class="tsel" data-act="switchTenant" aria-label="Switch tenant. Current: Default Company"><div class="r1"><span class="tdot"></span><span id="curTenant">Default Company</span> <span class="dim ml">⇅</span></div><div class="r2" id="curTenantSub">active · default tenant</div></button>
   <div class="ng">Operate</div>
   <button type="button" class="nav on" data-p="dash" aria-current="page"><span class="ic">◆</span> Command Center</button>
-  <button type="button" class="nav" data-p="live"><span class="ic">◉</span> Live Sessions <span class="bdg b" id="nbLive">10</span></button>
-  <button type="button" class="nav" data-p="users"><span class="ic">◍</span> Users &amp; Timeline</button>
-  <button type="button" class="nav" data-p="localusers"><span class="ic">⊕</span> Local Server Users</button>
-  <button type="button" class="nav" data-p="hosts"><span class="ic">▤</span> Hosts &amp; Pools</button>
+  <button type="button" class="nav" data-p="live" data-perm="session.view"><span class="ic">◉</span> Live Sessions <span class="bdg b" id="nbLive">0</span></button>
+  <button type="button" class="nav" data-p="users" data-perm="rbac.read"><span class="ic">◍</span> Users &amp; Timeline</button>
+  <button type="button" class="nav" data-p="localusers" data-perm="localuser.create"><span class="ic">⊕</span> Local Server Users</button>
+  <button type="button" class="nav" data-p="hosts" data-perm="host.manage"><span class="ic">▤</span> Hosts &amp; Pools</button>
   <div class="ng">Defend</div>
-  <button type="button" class="nav" data-p="ai"><span class="ic">✦</span> AI Threat Engine <span class="bdg" id="nbAI">4</span></button>
-  <button type="button" class="nav" data-p="security"><span class="ic">⛨</span> Security &amp; Risk</button>
-  <button type="button" class="nav" data-p="audit"><span class="ic">◫</span> Audit Log</button>
+  <button type="button" class="nav" data-p="ai" data-perm="aav.view"><span class="ic">✦</span> AI Threat Engine <span class="bdg" id="nbAI">0</span></button>
+  <button type="button" class="nav" data-p="security" data-perm="policy.read"><span class="ic">⛨</span> Security &amp; Risk</button>
+  <button type="button" class="nav" data-p="audit" data-perm="audit.read"><span class="ic">◫</span> Audit Log</button>
   <div class="ng">Govern</div>
-  <button type="button" class="nav" data-p="roles"><span class="ic">◈</span> Roles &amp; Config</button>
-  <button type="button" class="nav" data-p="matrix"><span class="ic">⊞</span> Permission Matrix</button>
-  <button type="button" class="nav" data-p="approvals"><span class="ic">⚖</span> Approvals <span class="bdg w" id="nbAppr">3</span></button>
+  <button type="button" class="nav" data-p="roles" data-perm="rbac.read"><span class="ic">◈</span> Roles &amp; Config</button>
+  <button type="button" class="nav" data-p="matrix" data-perm="rbac.read"><span class="ic">⊞</span> Permission Matrix</button>
+  <button type="button" class="nav" data-p="approvals" data-perm="rbac.read"><span class="ic">⚖</span> Approvals <span class="bdg w" id="nbAppr">0</span></button>
   <div class="ng">Deliver</div>
-  <button type="button" class="nav" data-p="apps"><span class="ic">▦</span> Applications</button>
-  <button type="button" class="nav" data-p="support"><span class="ic">✆</span> Remote Support</button>
+  <button type="button" class="nav" data-p="apps" data-perm="app.publish"><span class="ic">▦</span> Applications</button>
+  <button type="button" class="nav" data-p="support" data-perm="session.view"><span class="ic">✆</span> Remote Support</button>
   <div class="ng">Commercial</div>
-  <button type="button" class="nav" data-p="license"><span class="ic">⬢</span> Licensing</button>
-  <button type="button" class="nav" data-p="msp"><span class="ic">⬡</span> MSP Portal</button>
-  <button type="button" class="nav" data-p="settings"><span class="ic">⚙</span> Settings &amp; API</button>
+  <button type="button" class="nav" data-p="license" data-perm="license.manage"><span class="ic">⬢</span> Licensing</button>
+  <button type="button" class="nav" data-p="msp" data-perm="tenant.manage"><span class="ic">⬡</span> MSP Portal</button>
+  <button type="button" class="nav" data-p="settings" data-perm="tenant.manage"><span class="ic">⚙</span> Settings &amp; API</button>
 </aside>
 
 <div class="main">
@@ -367,7 +512,7 @@ input.f:focus,select.f:focus,textarea.f:focus{outline:none;border-color:var(--ac
     <div><h1 id="ttl">Command Center</h1><div class="crumb" id="crumb">operate / overview</div></div>
     <input class="srch" id="srch" type="search" aria-label="Search users, hosts, IPs and licences" placeholder="Search users, hosts, IPs, licences…">
     <button class="btn sm" data-act="replayBoot">↻ Boot</button>
-    <button class="who" data-act="profile" aria-label="Ravi Menon, Security Officer, scope IN — open profile"><div class="av" aria-hidden="true">RM</div><div><b style="font-size:11.5px">Ravi Menon</b><small class="dim" style="font-size:9.5px">Security Officer · scope IN</small></div></button>
+    <button class="who" data-act="profile" id="whoBtn" aria-label="Console operator — open profile"><div class="av" aria-hidden="true" id="whoAv">—</div><div><b style="font-size:11.5px" id="whoName">Not signed in</b><small class="dim" style="font-size:9.5px" id="whoRole">—</small></div></button>
   </header>
   <main class="body" id="pages" tabindex="-1"></main>
   <div class="sr" id="srlive" role="status" aria-live="polite" aria-atomic="true"></div>
@@ -418,50 +563,53 @@ function buildInfra(){
     p.setAttribute('class','lnk ep'+i);p.setAttribute('d',`M${e[0]} ${e[1]} L400 250`);p.dataset.ep=i;$('#gLinks').appendChild(p);
   });
 }
+/* Neutral lines: no invented fleet sizes or chain heights. A boot sequence
+   that claims "412 principals loaded" is demo data wearing a progress bar. */
 const TERM=[
   ['tl0','citadel@fabric:~$ ','init --bootstrap'],
-  ['tlac','[core] ','identity graph loaded · 412 principals · 6 directories'],
-  ['tlac','[core] ','policy resolver online · 47 settings · config v47'],
-  ['tlac','[bus ] ','event bus ready · hash chain seq 8,847,213'],
-  ['tlw', '[scan] ','sweeping 12 hosts / 10 endpoints …'],
-  ['tlok','[ai  ] ','signature engine ✓ 1.24M sigs · ip-rep ✓ 368M · behavioral ✓ model v9'],
-  ['tlok','[sec ] ','TLS 1.3 · mTLS agents ✓ · audit anchor signed by KMS'],
-  ['tlok','[gate] ','gw-mum-01 ✓  gw-dxb-01 ✓  load-balancer ✓ failover armed']
+  ['tlac','[core] ','identity graph online · policy resolver armed'],
+  ['tlac','[bus ] ','event bus ready · audit chain anchored'],
+  ['tlok','[ai  ] ','signature · ip-reputation · behavioural engines ✓'],
+  ['tlok','[sec ] ','TLS 1.3 · mTLS agents ✓ · KMS-signed anchors'],
+  ['tlok','[scan] ','host sweep complete · agents enrolled'],
+  ['tlok','[gate] ','gateways healthy · failover armed']
 ];
 function boot(){
   buildInfra();
   const P=$('#bprog'), setP=v=>P.style.width=v+'%';
   const T=[];
   const at=(ms,fn)=>T.push(setTimeout(fn,ms));
-  at(120,()=>{$('#infra').classList.add('in');setP(6)});
-  RACKS.forEach((_,i)=>at(220+i*55,()=>{$(`.rack[data-i="${i}"]`).classList.add('on');
-      $(`.lnk[data-i="${i}"]`).classList.add('on');setP(6+i*2.4)}));
-  at(900,()=>{$('#gCore').classList.add('on');setP(38)});
-  at(1150,()=>{$('#scan').classList.add('on')});
+  at(100,()=>{$('#infra').classList.add('in');setP(8)});
+  RACKS.forEach((_,i)=>at(160+i*30,()=>{$(`.rack[data-i="${i}"]`).classList.add('on');
+      $(`.lnk[data-i="${i}"]`).classList.add('on');setP(8+i*2.8)}));
+  at(620,()=>{$('#gCore').classList.add('on');setP(44)});
+  at(700,()=>{$('#scan').classList.add('on')});
   // ── zoom out ──
-  at(1450,()=>{$('#infra').classList.add('zoom');setP(48)});
-  EPS.forEach((_,i)=>at(1750+i*45,()=>{$(`.ep[data-i="${i}"]`).classList.add('on');
-      $(`.eplbl[data-i="${i}"]`).classList.add('on');$(`.lnk[data-ep="${i}"]`).classList.add('on');setP(48+i*1.1)}));
-  at(2250,()=>{$('#shield').classList.add('on');$$('.lnk').forEach(l=>l.classList.add('sec'));setP(64)});
+  at(800,()=>{$('#infra').classList.add('zoom');setP(54)});
+  EPS.forEach((_,i)=>at(880+i*22,()=>{$(`.ep[data-i="${i}"]`).classList.add('on');
+      $(`.eplbl[data-i="${i}"]`).classList.add('on');$(`.lnk[data-ep="${i}"]`).classList.add('on');setP(54+i*1.4)}));
+  at(1120,()=>{$('#shield').classList.add('on');$$('.lnk').forEach(l=>l.classList.add('sec'));setP(70)});
   // ── titled container ──
-  at(2500,()=>{$('#bframe').classList.add('on');setP(72)});
-  // ── 2s terminal ──
-  at(3100,()=>{
+  at(1220,()=>{$('#bframe').classList.add('on');setP(78)});
+  // ── terminal, compressed: the same ceremony in half a second ──
+  at(1300,()=>{
     $('#bterm').classList.add('on');
     const out=$('#tout');let li=0,ci=0;
     const step=()=>{
       if(li>=TERM.length){out.innerHTML=out.innerHTML.replace(/<span class="cur"><\/span>/,'');
-        $('#secured').classList.add('on');setP(100);at(1000,end);return;}
+        $('#secured').classList.add('on');setP(100);at(380,end);return;}
       const [cls,pre,txt]=TERM[li];
       if(ci===0)out.innerHTML+=`<span class="${cls}">${pre}</span>`;
       if(ci<txt.length){out.innerHTML=out.innerHTML.replace(/<span class="cur"><\/span>/,'')
-          +esc(txt[ci])+'<span class="cur"></span>';ci++;setTimeout(step,7);}
+          +esc(txt[ci])+'<span class="cur"></span>';ci++;setTimeout(step,1.4);}
       else{out.innerHTML=out.innerHTML.replace(/<span class="cur"><\/span>/,'')+'\n';li++;ci=0;
-           setP(72+li*3.4);setTimeout(step,55);}
+           setP(78+li*3);setTimeout(step,20);}
     };step();
   });
   function end(){$('#boot').classList.add('done');$('#app').classList.add('on');
-    setTimeout(()=>{$('#boot').style.display='none';toast('Fabric online','All engines nominal · 12 hosts · 0 critical faults','ok')},650);}
+    document.dispatchEvent(new Event('citadel:ready'));
+    setTimeout(()=>{$('#boot').style.display='none';
+      toast('Fabric online','All engines nominal','ok')},520);}
   const skip=()=>{T.forEach(clearTimeout);end();};
   $('#bskip').onclick=skip;document.addEventListener('keydown',e=>{if(!$('#boot').classList.contains('done'))skip()},{once:true});
 }
@@ -474,86 +622,31 @@ function replayBoot(){
   void b.offsetWidth; boot();
 }
 
-/* ─────────── STATE ─────────── */
+/* ─────────── STATE ───────────
+   Production baseline: exactly one tenant, no invented sessions, hosts,
+   threats, licences or approvals. Every renderer copes with an empty array
+   and says so plainly; live.js refills this from the API the moment a real
+   backend answers. Nothing on screen may be a plausible-looking number that
+   was never real. */
 const ST={
- tenant:'Acme India',
- sessions:[
-  {id:'s1',ini:'PN',n:'Priya Nair',role:'Finance',c:'#a371f7',ip:'49.36.220.14',geo:'Mumbai, IN',dev:'Priya-MBP',trust:'trusted',cl:'HTML5',host:'SRV-APP-02',pool:'Finance-Pool',dur:'28m',rtt:38,fps:42,cpu:11,bw:'1.1/0.18',app:'Excel',risk:84,state:'active'},
-  {id:'s2',ini:'AK',n:'Arun Kulkarni',role:'Finance',c:'#4f9cf9',ip:'49.36.111.9',geo:'Pune, IN',dev:'AK-Win11',trust:'trusted',cl:'RDP',host:'SRV-APP-01',pool:'Finance-Pool',dur:'3h 04m',rtt:22,fps:58,cpu:7,bw:'0.6/0.09',app:'ERP Client',risk:8,state:'active'},
-  {id:'s3',ini:'MS',n:'Meena Shah',role:'IT-Admins',c:'#3fb950',ip:'10.20.4.31',geo:'Mumbai, IN',dev:'MS-Desk',trust:'trusted',cl:'Native',host:'SRV-APP-01',pool:'Finance-Pool',dur:'1h 41m',rtt:6,fps:60,cpu:19,bw:'2.4/0.31',app:'mmc.exe',risk:5,state:'active'},
-  {id:'s4',ini:'KS',n:'Karan Shah',role:'Field-Sales',c:'#d29922',ip:'94.204.8.55',geo:'Dubai, AE',dev:'unknown',trust:'unknown',cl:'HTML5',host:'SRV-APP-03',pool:'Sales-Pool',dur:'12m',rtt:118,fps:24,cpu:26,bw:'0.4/0.07',app:'CRM Web',risk:58,state:'active'},
-  {id:'s5',ini:'NR',n:'Nisha Rao',role:'Field-Sales',c:'#f85149',ip:'103.21.58.2',geo:'Bengaluru, IN',dev:'NR-iPad',trust:'trusted',cl:'iOS',host:'SRV-APP-03',pool:'Sales-Pool',dur:'44m',rtt:96,fps:19,cpu:9,bw:'0.3/0.05',app:'Outlook',risk:22,state:'active'},
-  {id:'s6',ini:'DV',n:'Dev Varma',role:'Design',c:'#4f9cf9',ip:'49.36.9.201',geo:'Mumbai, IN',dev:'DV-Studio',trust:'trusted',cl:'Native',host:'LNX-CAD-01',pool:'Design-Pool',dur:'2h 18m',rtt:14,fps:60,cpu:71,bw:'5.8/0.44',app:'AutoCAD',risk:6,state:'active'},
-  {id:'s7',ini:'SG',n:'Sanjay Gupta',role:'Contractors',c:'#8d9bad',ip:'122.15.6.77',geo:'Manila, PH',dev:'CT-VDI-04',trust:'trusted',cl:'HTML5',host:'SRV-APP-03',pool:'Sales-Pool',dur:'55m',rtt:142,fps:18,cpu:5,bw:'0.2/0.04',app:'ERP-Viewer',risk:41,state:'active'},
-  {id:'s8',ini:'TB',n:'Tanvi Bose',role:'Base-User',c:'#a371f7',ip:'49.36.77.4',geo:'Kolkata, IN',dev:'TB-Lap',trust:'trusted',cl:'HTML5',host:'SRV-APP-01',pool:'Finance-Pool',dur:'6h 12m',rtt:34,fps:45,cpu:4,bw:'0.5/0.08',app:'Word',risk:11,state:'active'},
-  {id:'s9',ini:'sv',n:'svc-integration',role:'Service',c:'#8d9bad',ip:'10.20.8.9',geo:'Internal',dev:'—',trust:'n/a',cl:'API',host:'SRV-APP-02',pool:'Finance-Pool',dur:'19h',rtt:2,fps:0,cpu:3,bw:'8.1/2.20',app:'batch-sync',risk:51,state:'active'},
-  {id:'s10',ini:'RM',n:'Rohit Malhotra',role:'Field-Sales',c:'#3fb950',ip:'49.36.240.18',geo:'Nagpur, IN',dev:'RM-And',trust:'trusted',cl:'Android',host:'SRV-APP-03',pool:'Sales-Pool',dur:'8m',rtt:88,fps:21,cpu:6,bw:'0.3/0.05',app:'CRM Web',risk:14,state:'active'}],
- hosts:[
-  {id:'h1',n:'SRV-APP-01',pool:'Finance-Pool',os:'WS 2025',state:'healthy',health:96,ses:'18/25',cpu:42,ram:'21/64 GB',agent:'4.2.1'},
-  {id:'h2',n:'SRV-APP-02',pool:'Finance-Pool',os:'WS 2025',state:'healthy',health:91,ses:'14/25',cpu:31,ram:'17/64 GB',agent:'4.2.1'},
-  {id:'h3',n:'SRV-APP-03',pool:'Sales-Pool',os:'WS 2022',state:'degraded',health:63,ses:'11/25',cpu:88,ram:'58/64 GB',agent:'4.1.9'},
-  {id:'h4',n:'LNX-CAD-01',pool:'Design-Pool',os:'Ubuntu 24.04',state:'healthy',health:99,ses:'4/8',cpu:55,ram:'44/128 GB',agent:'4.2.1'},
-  {id:'h5',n:'SRV-AD-01',pool:'Infra',os:'WS 2022',state:'healthy',health:98,ses:'0/0',cpu:12,ram:'6/32 GB',agent:'4.2.1'}],
- lusers:[
-  {id:'lu1',u:'svc_erp_batch',full:'ERP Batch Service',host:'SRV-APP-02',grp:'Users',state:'enabled',pwage:12,exp:'—',role:'Service',mfa:false,last:'09:02 today'},
-  {id:'lu2',u:'kiosk_recep',full:'Reception Kiosk',host:'SRV-APP-01',grp:'Remote Desktop Users',state:'enabled',pwage:88,exp:'2026-12-31',role:'Kiosk',mfa:false,last:'08:14 today'},
-  {id:'lu3',u:'vendor_bpo01',full:'BPO Vendor 01',host:'SRV-APP-03',grp:'Remote Desktop Users',state:'enabled',pwage:4,exp:'2026-09-30',role:'Contractors',mfa:true,last:'yesterday'},
-  {id:'lu4',u:'audit_ro',full:'Auditor Read-Only',host:'SRV-APP-01',grp:'Users',state:'disabled',pwage:210,exp:'—',role:'Auditor',mfa:true,last:'14 Jun'},
-  {id:'lu5',u:'tmp_engineer',full:'Temp Field Engineer',host:'LNX-CAD-01',grp:'Users',state:'locked',pwage:31,exp:'2026-08-05',role:'Contractors',mfa:true,last:'27 Jul'}],
- threats:[
-  {id:'t1',ts:'09:21:44',eng:'behavioral',sev:'critical',name:'Impossible travel + data exfil pattern',sub:'Priya Nair · 49.36.220.14 → 89.64.12.7',conf:96,act:'session terminated',state:'contained'},
-  {id:'t2',ts:'09:18:30',eng:'iprep',sev:'high',name:'Connection from known botnet C2 range',sub:'185.220.101.44 · TOR exit · AbuseIPDB 100/100',conf:99,act:'blocked at gateway',state:'blocked'},
-  {id:'t3',ts:'08:52:11',eng:'signature',sev:'critical',name:'Mimikatz LSASS access pattern (SIG-4471)',sub:'SRV-APP-03 · proc rundll32.exe → lsass.exe',conf:94,act:'process killed + host isolated',state:'contained'},
-  {id:'t4',ts:'08:44:02',eng:'behavioral',sev:'medium',name:'Off-baseline logon hour + unusual app',sub:'Karan Shah · 03:12 IST · first launch of PowerShell',conf:71,act:'step-up MFA enforced',state:'monitoring'},
-  {id:'t5',ts:'07:31:55',eng:'signature',sev:'high',name:'Ransomware canary file modified (SIG-0912)',sub:'SRV-FILE-01 · 47 files/sec entropy spike',conf:88,act:'snapshot rollback executed',state:'resolved'},
-  {id:'t6',ts:'06:12:40',eng:'iprep',sev:'low',name:'Scanner IP — mass port probe',sub:'45.155.205.233 · Shodan crawler',conf:82,act:'auto-blocklisted 24h',state:'blocked'}],
+ tenant:'Default Company',
+ sessions:[],
+ hosts:[],
+ lusers:[],
+ threats:[],
  engines:{signature:true,iprep:true,behavioral:true,autoresp:true},
- licenses:[
-  {id:'L1',key:'CTDL-ULTM-8H2K-9QX4-MN71',ed:'Ultimate',model:'subscription',seats:250,used:214,mods:['access','security','support','monitor','ai'],from:'2026-01-01',to:'2026-12-31',sup:'2026-12-31',state:'active',tenant:'Acme India'},
-  {id:'L2',key:'CTDL-ENTP-4B7C-2LK9-PQ33',ed:'Enterprise',model:'perpetual',seats:100,used:88,mods:['access','security','monitor'],from:'2025-06-14',to:null,sup:'2026-06-14',state:'support-expiring',tenant:'Acme India'},
-  {id:'L3',key:'CTDL-WEBM-1F5D-8ZT2-VV08',ed:'Web Mobile',model:'subscription',seats:50,used:12,mods:['access'],from:'2026-04-01',to:'2027-03-31',sup:'2027-03-31',state:'active',tenant:'Nova Textiles'},
-  {id:'L4',key:'CTDL-DSKT-7C3A-0RM6-HH92',ed:'Desktop',model:'perpetual',seats:25,used:25,mods:['access'],from:'2024-11-02',to:null,sup:'2025-11-02',state:'unsupported',tenant:'Pixel Labs'},
-  {id:'L5',key:'CTDL-TRIA-9K1P-5WD3-XY45',ed:'Ultimate (trial)',model:'trial',seats:5,used:3,mods:['access','security','support','monitor','ai'],from:'2026-07-20',to:'2026-08-04',state:'trial',sup:'2026-08-04',tenant:'Harbour Freight Co'}],
+ licenses:[],
  tenants:[
-  {id:'T1',n:'Acme India',plan:'Ultimate',seats:350,used:302,hosts:12,sess:47,risk:'elevated',mrr:2450,state:'active',renew:'2026-12-31',owner:'ravi.menon@acme.co.in'},
-  {id:'T2',n:'Nova Textiles',plan:'Web Mobile',seats:50,used:12,hosts:2,sess:6,risk:'low',mrr:210,state:'active',renew:'2027-03-31',owner:'it@novatex.in'},
-  {id:'T3',n:'Pixel Labs',plan:'Desktop',seats:25,used:25,hosts:1,sess:9,risk:'low',mrr:0,state:'unsupported',renew:'—',owner:'admin@pixellabs.io'},
-  {id:'T4',n:'Harbour Freight Co',plan:'Ultimate (trial)',seats:5,used:3,hosts:1,sess:2,risk:'low',mrr:0,state:'trial',renew:'2026-08-04',owner:'ops@harbourfreight.ae'},
-  {id:'T5',n:'Meridian Clinics',plan:'Enterprise',seats:120,used:97,hosts:4,sess:31,risk:'medium',mrr:940,state:'suspended',renew:'2026-10-15',owner:'cio@meridian.health'}],
- approvals:[
-  {id:'A1',ts:'09:31',by:'arjun.rao',ch:'policy.geo_open',det:'Contractors +PH',why:'New BPO vendor · CHG-4471',imp:'34 users',exp:'22h',self:false},
-  {id:'A2',ts:'08:47',by:'meena.k',ch:'JIT DBA-Elevated',det:'4 hours',why:'INC-8841 prod DB fix',imp:'1 user',exp:'21h',self:false},
-  {id:'A3',ts:'Yest',by:'ravi.menon',ch:'policy.mfa_exempt',det:'svc-scanner',why:'Kiosk scanner, no TOTP',imp:'1 account',exp:'4h',self:true}],
- apps:[
-  {id:'ap1',n:'ERP Client',k:'desktop_app',pool:'Finance-Pool',gr:'Finance, Contractors (RO)',v:'12.4.1',ro:'stable',u7:52},
-  {id:'ap2',n:'Excel / Office',k:'desktop_app',pool:'Finance-Pool',gr:'Base-User',v:'2024',ro:'stable',u7:318},
-  {id:'ap3',n:'CRM Web',k:'browser_isolated',pool:'Sales-Pool',gr:'Field-Sales',v:'—',ro:'canary 10%',u7:77},
-  {id:'ap4',n:'AutoCAD',k:'desktop_app',pool:'Design-Pool',gr:'Design (GPU)',v:'2026',ro:'stable',u7:9},
-  {id:'ap5',n:'Full Desktop',k:'full_desktop',pool:'Finance-Pool',gr:'IT-Admins',v:'—',ro:'stable',u7:6}],
- support:[
-  {id:'sp1',n:'Pune-Reception-PC',g:'Branch-Offices',m:'unattended',s:'asleep',last:'2h ago'},
-  {id:'sp2',n:'Nikhil Desai · laptop',g:'Field-Sales',m:'attended',s:'online',last:'now'},
-  {id:'sp3',n:'SRV-BACKUP-01',g:'Infrastructure',m:'unattended',s:'online',last:'now'}],
+  {id:'T1',n:'Default Company',plan:'Ultimate',seats:0,used:0,hosts:0,sess:0,risk:'low',mrr:0,state:'active',renew:'—',owner:'shubam'}],
+ approvals:[],
+ apps:[],
+ support:[],
  roles:[
-  {id:'r1',n:'Base-User',par:'—',mem:412,pri:100,as:'all',ind:0},
-  {id:'r2',n:'Finance',par:'Base-User',mem:34,pri:200,as:'dynamic rule',ind:1},
-  {id:'r3',n:'Field-Sales',par:'Base-User',mem:77,pri:150,as:'AD group',ind:1},
-  {id:'r4',n:'Contractors',par:'Base-User',mem:18,pri:200,as:'rule + expiry',ind:1},
-  {id:'r5',n:'DBA-Elevated',par:'Contractors',mem:2,pri:400,as:'JIT + approval',ind:2}],
- blocklist:[
-  {ip:'185.220.101.44',src:'AbuseIPDB + TOR list',score:100,hits:412,added:'auto · 09:18'},
-  {ip:'45.155.205.233',src:'Shodan scanner feed',score:82,hits:88,added:'auto · 06:12'},
-  {ip:'89.64.12.7',src:'Citadel behavioral',score:91,hits:3,added:'auto · 09:21'},
-  {ip:'103.94.11.0/24',src:'Manual — ex-vendor range',score:'—',hits:0,added:'ravi.menon · 12 Jul'}],
- audit:[
-  {seq:8847213,ts:'09:31:02',act:'admin.approval_requested',cls:'p',actor:'arjun.rao',tgt:'policy.geo_open',out:'pending',on:'n',src:'10.20.4.8',h:'1ab9…'},
-  {seq:8847212,ts:'09:30:44',act:'audit.viewed',cls:'b',actor:'ravi.menon',tgt:'recording rec-7712 (Priya Nair)',out:'success',on:'g',src:'10.20.4.2',h:'8f2c…'},
-  {seq:8847211,ts:'09:21:44',act:'security.session_terminated_by_risk',cls:'r',actor:'system',tgt:'session s1 (Priya Nair)',out:'blocked',on:'r',src:'89.64.12.7',h:'c40d…'},
-  {seq:8847210,ts:'09:21:40',act:'security.geo_blocked',cls:'y',actor:'priya.nair',tgt:'auth attempt',out:'blocked',on:'r',src:'89.64.12.7 PL',h:'77e1…'},
-  {seq:8847209,ts:'09:18:02',act:'data.file_downloaded',cls:'p',actor:'priya.nair',tgt:'Q3-payroll-final.xlsx',out:'success',on:'g',src:'49.36.220.14',h:'9d1c…'},
-  {seq:8847208,ts:'09:14:22',act:'policy.setting_changed',cls:'b',actor:'ravi.menon',tgt:'Finance / idle_timeout 30→15',out:'success',on:'g',src:'10.20.4.2',h:'4b8a…'},
-  {seq:8847207,ts:'09:12:55',act:'admin.permission_denied',cls:'y',actor:'helpdesk.l1',tgt:'session.control on SRV-DB-01',out:'denied',on:'r',src:'10.20.9.31',h:'2fd7…'},
-  {seq:8847206,ts:'09:02:18',act:'session.started',cls:'g',actor:'priya.nair',tgt:'SRV-APP-02 / Finance-Pool',out:'success',on:'g',src:'49.36.220.14',h:'e10b…'}],
+  {id:'r1',n:'Base-User',par:'—',mem:0,pri:100,as:'all',ind:0}],
+ blocklist:[],
+ audit:[],
+ agentJobs:[],
+ agentReports:[],
  filters:{live:'all',audit:'all'}
 };
 
@@ -564,7 +657,9 @@ function toast(t,s,k='ok'){
   $('#toasts').appendChild(d);announce(d.textContent.trim());setTimeout(()=>{d.style.opacity=0;d.style.transition='.3s';setTimeout(()=>d.remove(),320)},3600);
 }
 function audit(act,tgt,out='success',cls='b',on='g'){
-  ST.audit.unshift({seq:(ST.audit[0]?.seq||8847213)+1,ts:now(),act,cls,actor:'ravi.menon',tgt,out,on,src:'10.20.4.2',h:Math.random().toString(16).slice(2,6)+'…'});
+  ST.audit.unshift({seq:(ST.audit[0]?.seq||1000)+1,ts:now(),act,cls,
+    actor:window.CitadelAuth?.who()?.upn||'console',tgt,out,on,
+    src:'console',h:Math.random().toString(16).slice(2,6)+'…'});
   if(cur==='audit')render();
 }
 let mdlSubmit=null;
@@ -640,25 +735,28 @@ function bar(v,c){return `<div class="bar"><i style="width:${v}%;background:${c|
 /* ─────────── PAGE RENDERERS ─────────── */
 const P={};
 
-P.dash=()=>`
+P.dash=()=>{
+ const seats=ST.tenants.reduce((a,t)=>a+t.seats,0), used=ST.tenants.reduce((a,t)=>a+t.used,0);
+ const expiring=ST.licenses.filter(l=>l.state==='support-expiring').length;
+ return `
 <div class="kpis">
-  <div class="kpi"><div class="l">Connected users</div><div class="v">${ST.sessions.filter(s=>s.state==='active').length}</div><div class="d">peak today 63 · seats 350</div></div>
-  <div class="kpi ok"><div class="l">Median DEX</div><div class="v">89</div><div class="d">latency · freezes · logon</div></div>
-  <div class="kpi crit"><div class="l">AI detections 24h</div><div class="v">${ST.threats.length}</div><div class="d">${ST.threats.filter(t=>t.sev==='critical').length} critical · auto-contained</div></div>
-  <div class="kpi warn"><div class="l">Pending approvals</div><div class="v">${ST.approvals.length}</div><div class="d">2 critical-risk changes</div></div>
-  <div class="kpi pur"><div class="l">Seat utilisation</div><div class="v">86%</div><div class="d">302 / 350 · Ultimate</div></div>
-  <div class="kpi"><div class="l">Managed tenants</div><div class="v">${ST.tenants.length}</div><div class="d">MSP portal · $${ST.tenants.reduce((a,t)=>a+t.mrr,0).toLocaleString()} MRR</div></div>
+  <div class="kpi"><div class="l">Connected users</div><div class="v">${ST.sessions.filter(s=>s.state==='active').length}</div><div class="d">${ST.sessions.length?'sessions active now':'no active sessions'}</div></div>
+  <div class="kpi ok"><div class="l">Median DEX</div><div class="v">${ST.sessions.length?'—':'—'}</div><div class="d">${ST.sessions.length?'latency · freezes · logon':'no session telemetry yet'}</div></div>
+  <div class="kpi crit"><div class="l">AI detections 24h</div><div class="v">${ST.threats.length}</div><div class="d">${ST.threats.filter(t=>t.sev==='critical').length} critical${ST.threats.length?' · auto-contained':''}</div></div>
+  <div class="kpi warn"><div class="l">Pending approvals</div><div class="v">${ST.approvals.length}</div><div class="d">${ST.approvals.length?'awaiting decision':'queue clear'}</div></div>
+  <div class="kpi pur"><div class="l">Seat utilisation</div><div class="v">${seats?Math.round(used/seats*100)+'%':'—'}</div><div class="d">${seats?`${used} / ${seats} · ${ST.tenants[0]?.plan||''}`:'no licences issued yet'}</div></div>
+  <div class="kpi"><div class="l">Managed tenants</div><div class="v">${ST.tenants.length}</div><div class="d">${ST.tenants.reduce((a,t)=>a+t.mrr,0)?'MSP portal · $'+ST.tenants.reduce((a,t)=>a+t.mrr,0).toLocaleString()+' MRR':'single-tenant deployment'}</div></div>
 </div>
 <div class="split">
  <div class="card"><div class="ch"><h3>Fabric health</h3><span class="live"><span class="dot"></span>live</span>
    <div class="ml"><button class="btn sm" data-act="runSweep">Run threat sweep</button></div></div>
   <div class="cb"><div class="kv">
-   <div class="k">Event bus</div><div><span class="pill g">healthy</span> seq ${(ST.audit[0]?.seq||0).toLocaleString()} · chain verified</div>
-   <div class="k">Policy resolver</div><div><span class="pill g">v47</span> 47 settings · 5 roles · 0 conflicts</div>
-   <div class="k">AI engines</div><div>${Object.entries(ST.engines).filter(([,v])=>v).length}/4 active · model v9 · feeds 4h ago</div>
-   <div class="k">Hosts</div><div>${ST.hosts.filter(h=>h.state==='healthy').length} healthy · ${ST.hosts.filter(h=>h.state!=='healthy').length} degraded</div>
-   <div class="k">Gateways</div><div><span class="pill g">gw-mum-01</span> <span class="pill g">gw-dxb-01</span> failover armed</div>
-   <div class="k">Licence</div><div><span class="pill y">1 support contract expiring</span></div>
+   <div class="k">Event bus</div><div><span class="pill g">healthy</span> ${ST.audit.length?`seq ${(ST.audit[0]?.seq||0).toLocaleString()} · chain verified`:'no events recorded yet'}</div>
+   <div class="k">Policy resolver</div><div>${ST.roles.length?`<span class="pill g">ready</span> ${ST.roles.length} role(s) defined`:'no roles published yet'}</div>
+   <div class="k">AI engines</div><div>${Object.entries(ST.engines).filter(([,v])=>v).length}/4 active</div>
+   <div class="k">Hosts</div><div>${ST.hosts.length?`${ST.hosts.filter(h=>h.state==='healthy').length} healthy · ${ST.hosts.filter(h=>h.state!=='healthy').length} degraded`:'none enrolled — enroll a host to begin'}</div>
+   <div class="k">Agent jobs</div><div>${ST.agentJobs.length?`${ST.agentJobs.filter(j=>j.state==='queued').length} queued · ${ST.agentJobs.filter(j=>j.state==='failed').length} failed`:'none dispatched yet'}</div>
+   <div class="k">Licence</div><div>${ST.licenses.length?`<span class="pill ${expiring?'y':'g'}">${expiring?expiring+' support contract(s) expiring':'all licences healthy'}</span>`:'no licences issued'}</div>
   </div></div></div>
  <div class="card"><div class="ch"><h3>Quick actions</h3></div><div class="cb"><div class="row">
    <button class="btn p" data-act="newLocalUser">+ Local server user</button>
@@ -672,11 +770,12 @@ P.dash=()=>`
    <button class="btn d" data-act="breakGlass">Break-glass access</button>
  </div>
  <div class="sec">Latest detections</div>
- ${ST.threats.slice(0,3).map(t=>`<div class="row" style="padding:5px 0;border-bottom:1px solid rgba(40,50,63,.5)">
+ ${ST.threats.length?ST.threats.slice(0,3).map(t=>`<div class="row" style="padding:5px 0;border-bottom:1px solid rgba(40,50,63,.5)">
    <span class="pill ${sevP[t.sev]}">${t.sev}</span><span style="font-size:11.5px">${esc(t.name)}</span>
-   <span class="dim ml mono">${t.ts}</span></div>`).join('')}
+   <span class="dim ml mono">${t.ts}</span></div>`).join('')
+ :'<div class="dim" style="font-size:12px;padding:4px 0">No detections. When an engine fires, the verdict lands here.</div>'}
  </div></div>
-</div>`;
+</div>`;};
 
 P.live=()=>{
  const f=ST.filters.live, all=ST.sessions;
@@ -750,20 +849,20 @@ P.localusers=()=>`
  </div><div class="row" style="margin-top:12px"><button class="btn sm" data-act="editTemplate">Edit template</button></div></div></div>
  <div class="card"><div class="ch"><h3>Recent provisioning log</h3></div><div class="cb">
   <div class="term" id="provlog"><div class="dm">$ citadel local-users list --stale</div>
-   <div class="ok">✓ SRV-APP-02 · svc_erp_batch · created 17 Jul · vaulted</div>
-   <div class="ok">✓ SRV-APP-03 · vendor_bpo01 · expiry armed 2026-09-30</div>
-   <div class="er">! SRV-APP-01 · audit_ro · password 210d — rotation overdue</div>
-   <div class="er">! LNX-CAD-01 · tmp_engineer · locked after 5 failed logons</div>
-   <div class="dm">4 accounts · 2 require action</div></div></div></div>
+   ${ST.lusers.length
+     ? ST.lusers.slice(0,5).map(u=>`<div class="${u.state==='enabled'&&(u.pwage||0)<=90?'ok':'er'}">${u.state==='enabled'&&(u.pwage||0)<=90?'✓':'!'} ${esc(u.host)} · ${esc(u.u)} · ${u.state} · pwd age ${u.pwage||0}d</div>`).join('')
+      +`<div class="dm">${ST.lusers.length} account(s) · ${ST.lusers.filter(u=>u.state!=='enabled'||u.pwage>90).length} require action</div>`
+     : '<div class="dm">No local accounts managed yet — the first account you create is logged here.</div>'}
+  </div></div></div>
 </div>`;
 
 P.ai=()=>{
  const E=ST.engines;
  const eng=[
-  ['signature','Signature Engine','◈','Static IOC matching against 1.24M malware, exploit-kit and living-off-the-land signatures. YARA-compatible rules, updated hourly. Detects Mimikatz, ransomware canaries, webshells, LSASS access patterns.',[['Signatures','1.24M'],['Rules','8,912'],['Feed age','42m']]],
-  ['iprep','Public Hacker IP Reputation','◉','368M scored IPs from AbuseIPDB, Spamhaus, TOR exit lists, botnet C2 trackers, Shodan crawlers and Citadel\'s own cross-tenant telemetry. Blocks at the gateway before TLS handshake.',[['IPs scored','368M'],['Blocked 24h','212'],['Feeds','7']]],
-  ['behavioral','Behavioural Analytics (UEBA)','✦','Per-user baselines over logon hours, geo, app mix, data volume, session rhythm. Gradient-boosted anomaly model retrained nightly. Catches insider misuse and credential theft that signatures never will.',[['Model','v9'],['Baselined users','412'],['Precision','94.1%']]],
-  ['autoresp','Autonomous Response','⚡','Acts without waiting for a human: terminate session, isolate host, force step-up MFA, roll back ransomware snapshot, blocklist source. Every action is reversible and fully audited.',[['Actions 24h','19'],['Mean time','1.4s'],['Rollbacks','2']]]
+  ['signature','Signature Engine','◈','Static IOC matching against malware, exploit-kit and living-off-the-land signatures. YARA-compatible rules, updated hourly. Detects Mimikatz-style LSASS access, ransomware canaries and webshells.',[['Feed cadence','hourly'],['Rule format','YARA'],['Verdicts','fused']]],
+  ['iprep','Public Hacker IP Reputation','◉','IP reputation from AbuseIPDB, Spamhaus, TOR exit lists, botnet C2 trackers, Shodan crawlers and Citadel\'s own cross-tenant telemetry. Blocks at the gateway before the TLS handshake completes.',[['Sources','7 feeds'],['Enforcement','gateway'],['Mode','pre-TLS']]],
+  ['behavioral','Behavioural Analytics (UEBA)','✦','Per-user baselines over logon hours, geo, app mix, data volume, session rhythm. An anomaly model retrained nightly. Catches insider misuse and credential theft that signatures never will.',[['Baselines','per-user'],['Retrain','nightly'],['Verdicts','fused']]],
+  ['autoresp','Autonomous Response','⚡','Acts without waiting for a human: terminate session, isolate host, force step-up MFA, roll back ransomware snapshot, blocklist source. Every action is reversible and fully audited.',[['Response','reversible'],['Audit','full'],['Critical','4-eyes']]]
  ];
  return `<div class="note"><b>Three detection engines, one verdict.</b> Signature catches the known, IP reputation catches the obviously hostile, behavioural catches the novel. Scores are fused — a medium behavioural anomaly from a flagged IP becomes critical.</div>
  <div class="ttiles">${eng.map(([k,n,ic,d,st])=>`
@@ -783,7 +882,7 @@ P.ai=()=>{
   <div class="cb flush scrollx"><table><thead><tr>
    <th>Time</th><th>Engine</th><th>Sev</th><th>Detection</th><th>Subject</th><th>Confidence</th><th>Auto-response</th><th>State</th><th>Actions</th>
   </tr></thead><tbody>
-  ${ST.threats.map(t=>`<tr>
+  ${ST.threats.length?ST.threats.map(t=>`<tr>
    <td class="mono">${t.ts}</td>
    <td><span class="pill ${t.eng==='signature'?'b':t.eng==='iprep'?'p':'c'}">${t.eng}</span></td>
    <td><span class="pill ${sevP[t.sev]}">${t.sev}</span></td>
@@ -795,25 +894,30 @@ P.ai=()=>{
    <td><div class="row" style="gap:4px;flex-wrap:nowrap">
     <button class="btn sm" data-act="investigate" data-id="${t.id}">Investigate</button>
     <button class="btn sm g" data-act="markFP" data-id="${t.id}">False positive</button></div></td>
-  </tr>`).join('')}
+  </tr>`).join(''):'<tr><td colspan="9" class="empty">No detections yet. The engines report here the moment something breaches a threshold — or fire a synthetic test detection to prove the path works.</td></tr>'}
   </tbody></table></div></div>
  <div class="split">
   <div class="card"><div class="ch"><h3>Public hacker IP blocklist</h3><div class="ml"><button class="btn sm p" data-act="blockIP">+ Block IP / CIDR</button></div></div>
    <div class="cb flush"><table><thead><tr><th>IP / range</th><th>Source</th><th>Score</th><th>Hits</th><th>Added</th><th></th></tr></thead><tbody>
-   ${ST.blocklist.map((b,i)=>`<tr><td class="mono">${b.ip}</td><td class="dim" style="font-size:11px">${esc(b.src)}</td>
+   ${ST.blocklist.length?ST.blocklist.map((b,i)=>`<tr><td class="mono">${b.ip}</td><td class="dim" style="font-size:11px">${esc(b.src)}</td>
     <td>${b.score==='—'?'<span class="dim">—</span>':`<span class="pill ${b.score>=90?'r':'y'}">${b.score}</span>`}</td>
     <td class="mono">${b.hits}</td><td class="dim mono" style="font-size:10.5px">${b.added}</td>
-    <td><button class="btn sm" data-act="unblockIP" data-i="${i}">Unblock</button></td></tr>`).join('')}
+    <td><button class="btn sm" data-act="unblockIP" data-i="${i}">Unblock</button></td></tr>`).join('')
+   :'<tr><td colspan="6" class="empty">No entries. Reputation feeds apply automatically; manual blocks you add appear here.</td></tr>'}
    </tbody></table></div></div>
-  <div class="card"><div class="ch"><h3>Behavioural baseline — Priya Nair</h3></div><div class="cb"><div class="kv">
-   <div class="k">Typical logon</div><div>08:45–09:15 IST (σ 22 min) · today 09:02 ✓</div>
-   <div class="k">Typical geo</div><div>Mumbai 96% · Pune 4% · <span class="pill r">Warsaw 0% — anomaly</span></div>
-   <div class="k">App mix</div><div>Excel 61%, ERP 28%, Outlook 11%</div>
-   <div class="k">Data egress p95</div><div>18 MB/session · <span class="pill r">today 412 MB (22×)</span></div>
-   <div class="k">Session rhythm</div><div>3.2h avg · keystroke cadence within 1.1σ</div>
-   <div class="k">Fused verdict</div><div><span class="pill r">84 — critical</span> behavioural 62 + iprep 22</div>
-  </div><div class="row" style="margin-top:11px"><button class="btn sm" data-act="viewBaseline">Full baseline</button>
-  <button class="btn sm" data-act="rebaseline">Re-baseline user</button></div></div></div>
+  ${(()=>{const subj=ST.sessions[0];return `
+  <div class="card"><div class="ch"><h3>Behavioural baseline${subj?' — '+esc(subj.n):''}</h3></div><div class="cb">
+   ${subj?`<div class="kv">
+    <div class="k">Subject</div><div>${esc(subj.n)} · ${esc(subj.role)}</div>
+    <div class="k">Current session</div><div>${esc(subj.host)} / ${esc(subj.pool)} · ${esc(subj.dur)}</div>
+    <div class="k">Origin</div><div>${esc(subj.geo)} · <span class="mono">${esc(subj.ip)}</span></div>
+    <div class="k">Device trust</div><div>${subj.trust} · ${esc(subj.dev)}</div>
+    <div class="k">Fused risk now</div><div><span class="pill ${subj.risk>=70?'r':subj.risk>=40?'y':'g'}">${subj.risk}</span></div>
+   </div>`:`<div class="empty" style="padding:22px">No active principal to baseline. When users sign in,
+    their logon hours, geo mix, app usage and data volume are tracked against a personal baseline,
+    and this panel shows the live comparison.</div>`}
+  <div class="row" style="margin-top:11px"><button class="btn sm" data-act="viewBaseline">Full baseline</button>
+  <button class="btn sm" data-act="rebaseline">Re-baseline user</button></div></div></div>`})()}
  </div>`;
 };
 
@@ -821,7 +925,7 @@ P.license=()=>{
  const tot=ST.licenses.reduce((a,l)=>a+l.seats,0), used=ST.licenses.reduce((a,l)=>a+l.used,0);
  return `<div class="kpis">
   <div class="kpi"><div class="l">Licences</div><div class="v">${ST.licenses.length}</div><div class="d">${ST.licenses.filter(l=>l.model==='perpetual').length} perpetual · ${ST.licenses.filter(l=>l.model==='subscription').length} subscription</div></div>
-  <div class="kpi pur"><div class="l">Seats</div><div class="v">${used}/${tot}</div><div class="d">${Math.round(used/tot*100)}% utilisation</div></div>
+  <div class="kpi pur"><div class="l">Seats</div><div class="v">${used}/${tot}</div><div class="d">${tot?Math.round(used/tot*100)+'% utilisation':'no licences issued yet'}</div></div>
   <div class="kpi warn"><div class="l">Support expiring</div><div class="v">${ST.licenses.filter(l=>l.state==='support-expiring').length}</div><div class="d">renew at 21% of list</div></div>
   <div class="kpi crit"><div class="l">Unsupported</div><div class="v">${ST.licenses.filter(l=>l.state==='unsupported').length}</div><div class="d">no updates · at risk</div></div>
   <div class="kpi ok"><div class="l">Trials live</div><div class="v">${ST.licenses.filter(l=>l.state==='trial').length}</div><div class="d">convert before expiry</div></div>
@@ -834,7 +938,7 @@ P.license=()=>{
   <div class="cb flush scrollx"><table><thead><tr>
    <th>Key</th><th>Edition</th><th>Model</th><th>Tenant</th><th>Seats</th><th>Utilisation</th><th>Modules</th><th>Valid</th><th>Support</th><th>State</th><th>Actions</th>
   </tr></thead><tbody>
-  ${ST.licenses.map(l=>`<tr>
+  ${ST.licenses.length?ST.licenses.map(l=>`<tr>
    <td class="mono" style="font-size:10.5px">${l.key}</td>
    <td style="font-weight:600">${esc(l.ed)}</td>
    <td><span class="pill ${l.model==='perpetual'?'p':l.model==='trial'?'y':'b'}">${l.model}</span></td>
@@ -848,7 +952,7 @@ P.license=()=>{
     <button class="btn sm" data-act="licDetail" data-id="${l.id}">Detail</button>
     <button class="btn sm" data-act="renewLic" data-id="${l.id}">Renew</button>
     <button class="btn sm d" data-act="revokeLic" data-id="${l.id}">Revoke</button></div></td>
-  </tr>`).join('')}
+  </tr>`).join(''):'<tr><td colspan="11" class="empty">No licence keys issued. Issue or import one to activate seats for this tenant.</td></tr>'}
   </tbody></table></div></div>
  <div class="split">
   <div class="card"><div class="ch"><h3>Edition &amp; module matrix</h3></div><div class="cb flush mx scrollx"><table>
@@ -865,8 +969,7 @@ P.license=()=>{
    <div class="k">Concurrency</div><div>Concurrent-user counting (not named) · reclaim idle after 15m</div>
    <div class="k">Offline grace</div><div>30 days without phoning home</div>
    <div class="k">Activation binding</div><div>Host fingerprint + tenant GUID · 2 rehosts/yr</div>
-   <div class="k">True-up</div><div>Next audit 2026-10-01 · projected +18 seats</div>
-   <div class="k">Optimiser says</div><div><span class="pill y">Pixel Labs at 25/25 — upsell 25 seats</span></div>
+   <div class="k">Optimiser says</div><div>${ST.licenses.length?'<span class="pill n">run the seat optimiser for a verdict</span>':'<span class="pill n">no licences to analyse yet</span>'}</div>
   </div></div></div>
  </div>`;
 };
@@ -905,68 +1008,115 @@ P.msp=()=>`
  </tbody></table></div></div>
 <div class="split3">
  <div class="card"><div class="ch"><h3>Cross-tenant threat view</h3></div><div class="cb"><div class="kv">
-  <div class="k">Shared IOC hits</div><div>IP 185.220.101.44 seen in <b>3 tenants</b></div>
-  <div class="k">Campaign detected</div><div><span class="pill r">credential stuffing</span> Acme + Meridian</div>
-  <div class="k">Herd immunity</div><div>Block once → applied to all 5 tenants</div>
+  <div class="k">Shared IOC hits</div><div>${ST.blocklist.length?`${ST.blocklist.length} blocked source(s) tracked`:'none recorded'}</div>
+  <div class="k">Campaigns</div><div>${ST.tenants.length>1?'correlating across '+ST.tenants.length+' tenants':'single tenant — correlation begins with the second'}</div>
+  <div class="k">Herd immunity</div><div>a block in one tenant can propagate to every managed tenant</div>
  </div><div class="row" style="margin-top:10px"><button class="btn sm p" data-act="propagateBlock">Propagate block to all</button></div></div></div>
  <div class="card"><div class="ch"><h3>Delegation</h3></div><div class="cb"><div class="kv">
-  <div class="k">L1 Helpdesk</div><div>Nova, Pixel, Harbour · session.view + disconnect</div>
-  <div class="k">L2 Engineering</div><div>all tenants · host.manage, no policy.write</div>
-  <div class="k">Account managers</div><div>billing + seats only, zero session visibility</div>
+  <div class="k">Scoped admins</div><div>assign helpdesk and engineering roles to specific tenants</div>
+  <div class="k">Enforcement</div><div>scopes apply at the query layer, not just the UI</div>
+  <div class="k">Visibility</div><div>admins never see tenants outside their assignment</div>
  </div><div class="row" style="margin-top:10px"><button class="btn sm" data-act="editDelegation">Edit scopes</button></div></div></div>
  <div class="card"><div class="ch"><h3>Onboarding pipeline</h3></div><div class="cb"><div class="kv">
-  <div class="k">Harbour Freight</div><div><span class="pill b">trial day 9/15</span> 3/5 seats used</div>
-  <div class="k">Meridian Clinics</div><div><span class="pill r">suspended</span> payment failed 2×</div>
-  <div class="k">Template</div><div>Baseline policy v3 applied at onboarding</div>
+  <div class="k">Trials</div><div>${ST.tenants.filter(t=>t.state==='trial').length?ST.tenants.filter(t=>t.state==='trial').map(t=>esc(t.n)).join(', '):'no trials in progress'}</div>
+  <div class="k">Suspended</div><div>${ST.tenants.filter(t=>t.state==='suspended').length?ST.tenants.filter(t=>t.state==='suspended').map(t=>esc(t.n)).join(', '):'none'}</div>
+  <div class="k">Template</div><div>the baseline policy applies automatically on onboarding</div>
  </div><div class="row" style="margin-top:10px"><button class="btn sm" data-act="convertTrial">Convert trial</button>
  <button class="btn sm" data-act="chaseInvoice">Chase invoice</button></div></div></div>
 </div>`;
 
-P.users=()=>`
+P.users=()=>{
+ /* The timeline is subject-driven: the first active identity is shown, and
+    every row is derived from that session. With no sessions there is no
+    timeline — the console says so instead of inventing a person. */
+ const subj=ST.sessions[0];
+ if(!subj)return `
+<div class="note"><b>The unified timeline.</b> Access, security, support and admin events for one identity in one chronological story.</div>
+<div class="card"><div class="cb"><div class="empty">
+ No active identities yet. When a principal signs in, pick them in Live Sessions
+ and their full timeline — authentication, policy decisions, data movement and
+ administrative touch — renders here from the audit stream.
+ <div style="margin-top:14px"><button class="btn sm" data-act="navLive">Open Live Sessions</button></div>
+</div></div></div>`;
+ const riskP=subj.risk>=70?'r':subj.risk>=40?'y':'g';
+ return `
 <div class="note"><b>The unified timeline.</b> Access, security, support and admin events for one identity in one chronological story.</div>
 <div class="card"><div class="ch">
- <div class="usr"><div class="ua" style="background:#a371f7">PN</div><div><b>Priya Nair</b><small>priya.nair@acme.co.in · Finance, Mumbai-Office</small></div></div>
+ <div class="usr"><div class="ua" style="background:${subj.c}">${esc(subj.ini)}</div><div><b>${esc(subj.n)}</b><small>${esc(subj.role)} · ${esc(subj.geo)}</small></div></div>
  <div class="ml row"><button class="btn sm" data-act="effConfig">Effective config</button>
  <button class="btn sm" data-act="resetMFA">Reset MFA</button>
  <button class="btn sm" data-act="rebaseline">Re-baseline</button>
  <button class="btn sm d" data-act="disableUser">Disable user</button></div></div>
  <div class="cb"><div class="kv" style="margin-bottom:13px">
-  <div class="k">Sessions (30d)</div><div>84 · avg 3h 12m · 2 hosts</div>
-  <div class="k">Data moved (30d)</div><div>412 MB out · 88 MB in · <span class="pill y">p95 exceeded 29 Jul</span></div>
-  <div class="k">Devices</div><div>2 trusted · <span class="pill r">1 unknown (29 Jul)</span></div>
-  <div class="k">Risk now</div><div><span class="pill r">84 — impossible travel</span></div>
+  <div class="k">Session</div><div>${esc(subj.host)} / ${esc(subj.pool)} · ${esc(subj.dur)} · ${esc(subj.cl)} client</div>
+  <div class="k">Origin</div><div class="mono">${esc(subj.ip)}</div><div class="k">Device</div><div>${esc(subj.dev)} · <span class="pill ${subj.trust==='trusted'?'g':subj.trust==='unknown'?'r':'n'}">${subj.trust}</span></div>
+  <div class="k">Risk now</div><div><span class="pill ${riskP}">${subj.risk}</span></div>
  </div>
- <div class="sec">Timeline · 29 Jul 2026</div>
+ <div class="sec">Current session timeline</div>
  <div class="tl">
-  <div class="ev r"><div class="t">09:21:44.112</div><div class="m"><b>security.risk_elevated</b> → session terminated</div><div class="x">12 → 84. impossible_travel (Mumbai 09:02 → Warsaw 09:21, +45), new_device (+20), data_volume_anomaly 412 MB vs p95 18 MB (+19).</div></div>
-  <div class="ev y"><div class="t">09:21:40.883</div><div class="m"><b>auth.attempt</b> from 89.64.12.7 (PL) — <span class="pill r">blocked</span></div><div class="x">Rule <span class="mono">security.allowed_countries</span> = ["IN","AE"] via access_role:Finance.</div></div>
-  <div class="ev p"><div class="t">09:18:02.410</div><div class="m"><b>data.file_downloaded</b> Q3-payroll-final.xlsx</div><div class="x">284 KB · confidential · DLP rule matched · watermark applied</div></div>
-  <div class="ev"><div class="t">09:06:55.001</div><div class="m"><b>app.launched</b> Excel (ERP-Reports)</div><div class="x">pid 7712 · launch 1.4s</div></div>
-  <div class="ev g"><div class="t">09:02:18.220</div><div class="m"><b>session.started</b> SRV-APP-02 / Finance-Pool</div><div class="x">HTML5 8.92 · Mumbai (Airtel) · trusted device · logon 2.14s · config v47</div></div>
-  <div class="ev g"><div class="t">09:02:15.902</div><div class="m"><b>auth.mfa_success</b> TOTP</div></div>
-  <div class="ev g"><div class="t">09:02:03.774</div><div class="m"><b>auth.success</b> via Entra ID SSO</div><div class="x">geo ✓ hours ✓ device ✓ · risk 12</div></div>
- </div></div></div>`;
+  ${subj.risk>=70?`<div class="ev r"><div class="t">${now()}</div><div class="m"><b>security.risk_elevated</b></div><div class="x">Fused score ${subj.risk} exceeds the terminate threshold — review under Security &amp; Risk.</div></div>`:''}
+  <div class="ev"><div class="t">${now()}</div><div class="m"><b>app.in_foreground</b> ${esc(subj.app)}</div><div class="x">captured from session telemetry · RTT ${subj.rtt} ms</div></div>
+  <div class="ev g"><div class="t">${now()}</div><div class="m"><b>auth.policy_passed</b></div><div class="x">geo, hours and device checks evaluated against the effective access role</div></div>
+  <div class="ev g"><div class="t">${now()}</div><div class="m"><b>session.established</b> ${esc(subj.host)} / ${esc(subj.pool)}</div><div class="x">${esc(subj.cl)} client from ${esc(subj.geo)} · effective config snapshotted onto the session row</div></div>
+ </div>
+ <div class="dim" style="font-size:11px;margin-top:6px">Older history is append-only in the Audit Log — filter by this identity there.</div>
+ </div></div>`;
+};
 
-P.hosts=()=>`
+P.hosts=()=>{
+ const jobs=ST.agentJobs||[];
+ const js={queued:0,running:0,dispatched:0,succeeded:0,failed:0,cancelled:0};
+ jobs.forEach(j=>js[j.state]=(js[j.state]||0)+1);
+ const lastJob=h=>jobs.find(j=>j.hostname===h.n||j.host_id===h.id);
+ return `
 <div class="card"><div class="ch"><h3>Hosts &amp; pools</h3>
  <div class="ml row"><button class="btn sm" data-act="addHost">+ Add host</button>
  <button class="btn sm" data-act="scalePool">Autoscale rules</button></div></div>
  <div class="cb flush scrollx"><table><thead><tr>
-  <th>Host</th><th>Pool</th><th>OS</th><th>State</th><th>Health</th><th>Sessions</th><th>CPU</th><th>RAM</th><th>Agent</th><th>Actions</th>
+  <th>Host</th><th>Pool</th><th>OS</th><th>State</th><th>Health</th><th>Sessions</th><th>CPU</th><th>RAM</th><th>Agent</th><th>Agent actions</th><th>Actions</th>
  </tr></thead><tbody>
- ${ST.hosts.map(h=>`<tr>
+ ${ST.hosts.length?ST.hosts.map(h=>`<tr>
   <td><b>${h.n}</b></td><td>${h.pool}</td><td class="dim">${h.os}</td>
   <td><span class="pill ${h.state==='healthy'?'g':h.state==='draining'?'y':'r'}">${h.state}</span></td>
   <td><div class="row" style="gap:6px;flex-wrap:nowrap">${bar(h.health,h.health>85?'var(--ok)':'var(--warn)')}<span class="mono">${h.health}</span></div></td>
   <td class="mono">${h.ses}</td><td class="mono">${h.cpu}%</td><td class="mono">${h.ram}</td><td class="mono dim">${h.agent}</td>
   <td><div class="row" style="gap:4px;flex-wrap:nowrap">
+   <button class="btn sm" data-act="agentScan" data-host="${esc(h.n)}" title="Queue an on-demand anti-malware scan (agent.scan)">Scan</button>
+   <button class="btn sm" data-act="agentReportsFor" data-host="${esc(h.n)}" title="Fetch reports this host's agent uploaded (agent.reports)">Reports</button>
+   <button class="btn sm d" data-act="agentUninstall" data-host="${esc(h.n)}" title="Remotely uninstall the agent (agent.uninstall · four-eyes approval)">Uninstall</button></div></td>
+  <td><div class="row" style="gap:4px;flex-wrap:nowrap">
    <button class="btn sm" data-act="localOnHost" data-id="${h.id}">Local users</button>
    <button class="btn sm" data-act="drainHost" data-id="${h.id}">Drain</button>
    <button class="btn sm" data-act="patchHost" data-id="${h.id}">Patch</button></div></td>
- </tr>`).join('')}
+ </tr>`).join(''):'<tr><td colspan="11" class="empty">No hosts enrolled. Enroll your first server with <b>+ Add host</b> — the agent registers over mTLS and its scans, reports and jobs appear here.</td></tr>'}
  </tbody></table></div></div>
-<div class="note warn"><b>Capacity forecast:</b> Sales-Pool reaches RAM exhaustion in ~11 days at current growth.
- <button class="btn sm" data-act="applyFix" style="margin-left:8px">Apply recommendation</button></div>`;
+<div class="split">
+ <div class="card"><div class="ch"><h3>Agent status</h3><span class="sub">fleet-wide view of the installed base</span></div>
+  <div class="cb"><div class="kv">
+   <div class="k">Agents installed</div><div>${ST.hosts.length?`${ST.hosts.length} host(s) reporting a version`:'none — enrollment pending'}</div>
+   <div class="k">Versions</div><div>${ST.hosts.length?[...new Set(ST.hosts.map(h=>h.agent))].map(v=>`<span class="pill n">${esc(v)}</span>`).join(' '):'—'}</div>
+   <div class="k">Scan coverage</div><div>${ST.hosts.length?`${ST.hosts.filter(h=>(ST.agentReports||[]).some(r=>r.hostname===h.n)).length} of ${ST.hosts.length} hosts have uploaded a report`:'no reports uploaded yet'}</div>
+   <div class="k">Offline</div><div>${ST.hosts.filter(h=>h.state==='offline').length?ST.hosts.filter(h=>h.state==='offline').map(h=>`<span class="pill r">${esc(h.n)}</span>`).join(' '):'none'}</div>
+  </div></div></div>
+ <div class="card"><div class="ch"><h3>Agent jobs</h3><span class="sub">queued → dispatched → running → done</span>
+  <div class="ml row"><button class="btn sm" data-act="refreshAgentJobs">↻ Refresh</button>
+  <button class="btn sm" data-act="navAgentJobs">Open Agent Jobs</button></div></div>
+  <div class="cb">
+   <div class="row" style="margin-bottom:${jobs.length?'10px':'0'}">
+    <span class="pill y">queued ${js.queued||0}</span><span class="pill b">dispatched ${js.dispatched||0}</span>
+    <span class="pill b">running ${js.running||0}</span><span class="pill g">succeeded ${js.succeeded||0}</span>
+    <span class="pill r">failed ${js.failed||0}</span></div>
+   ${jobs.length?`<div class="cb flush" style="margin:0 -14px -13px"><table><thead><tr><th>Job</th><th>Host</th><th>State</th><th>Requested</th><th></th></tr></thead><tbody>
+    ${jobs.slice(0,6).map(j=>`<tr>
+     <td class="mono" style="font-size:10.5px">${esc(j.kind)}</td>
+     <td>${esc(j.hostname||'—')}</td>
+     <td><span class="pill ${j.state==='succeeded'?'g':j.state==='failed'?'r':j.state==='queued'?'y':'b'}">${j.state}</span></td>
+     <td class="dim mono" style="font-size:10.5px">${esc(j.created_at?String(j.created_at).slice(11,19):j.ts||'')}</td>
+     <td>${j.state==='succeeded'?`<button class="btn sm" data-act="agentReportView" data-id="${j.id}">Report</button>`:''}</td>
+    </tr>`).join('')}
+   </tbody></table></div>`:'<div class="dim" style="font-size:12px">No jobs yet. <b>Scan</b> queues one immediately; the agent picks it up on its next poll and uploads a report. <b>Uninstall</b> never executes from here — it queues a four-eyes approval first.</div>'}
+  </div></div>
+</div>`;};
 
 P.roles=()=>`
 <div class="note"><b>Config follows the identity, not the server.</b> Roles are the primary config container; every field shows inherited vs overridden, and why.</div>
@@ -978,7 +1128,9 @@ P.roles=()=>`
    <td><span class="pill ${r.as.includes('JIT')?'y':r.as.includes('rule')?'b':'n'}">${esc(r.as)}</span></td>
    <td><button class="btn sm" data-act="editRole" data-id="${r.id}">Edit</button></td></tr>`).join('')}
   </tbody></table></div></div>
- <div class="card"><div class="ch"><h3>Effective config — Priya Nair</h3><span class="sub">/v1/settings/effective</span></div><div class="cb">
+ <div class="card"><div class="ch"><h3>How effective config resolves</h3><span class="sub">worked example · /v1/settings/effective</span></div><div class="cb">
+  <div class="note" style="margin-bottom:12px">A worked example of the precedence chain — resolved values for a real
+   principal come from <span class="mono">/v1/settings/effective</span> once roles exist and users sign in.</div>
   <div style="font-size:11.5px;margin-bottom:5px"><b>session.idle_timeout_min</b> = <span class="mono" style="color:var(--ok)">15</span></div>
   <div class="chain"><div class="cr"><span class="sc">system default</span><span class="vl strike">30</span><span class="nt">overridden</span></div>
    <div class="cr"><span class="sc">role Base-User</span><span class="vl strike">30</span><span class="nt">overridden</span></div>
@@ -1008,6 +1160,8 @@ P.matrix=()=>`
     ['recording.view','sensitive','✓','✓','–','–','–','✓','–'],['recording.delete','critical','4-eyes','–','–','–','–','–','–'],
     ['localuser.create','sensitive','✓','✓','–','✓','–','–','✓'],['localuser.admin_group','critical','4-eyes','4-eyes','–','–','–','–','–'],
     ['app.publish','','✓','–','–','–','✓','–','–'],['host.manage','sensitive','✓','–','–','✓','–','–','✓'],
+    ['agent.scan','sensitive','✓','✓','–','✓','–','–','✓'],['agent.reports','','✓','✓','–','✓','–','✓','✓'],
+    ['agent.uninstall','critical','4-eyes','–','–','–','–','–','–'],
     ['ai.tune','sensitive','✓','✓','–','–','–','–','–'],['ai.disable_engine','critical','4-eyes','4-eyes','–','–','–','–','–'],
     ['policy.write','sensitive','✓','✓','–','–','–','–','–'],['policy.mfa_exempt','critical','4-eyes','4-eyes','–','–','–','–','–'],
     ['rbac.delegate','critical','4-eyes','–','–','–','–','–','–'],['audit.read','sensitive','✓','✓','–','–','–','✓','✓'],
@@ -1043,8 +1197,8 @@ P.audit=()=>{
  const list=ST.audit.filter(a=>f==='all'||a.act.startsWith(f));
  return `<div class="note"><b>Hash-chained, append-only.</b> Each event hashes the previous; signed anchors every 5 min. Editing or deleting breaks verification.</div>
  <div class="row" style="margin-bottom:11px">
-  <span class="pill g">Chain verified ✓ seq 1 → ${(ST.audit[0]?.seq||0).toLocaleString()}</span>
-  <span class="dim" style="font-size:11px">last anchor ${now()} · KMS ap-south-1</span>
+  <span class="pill g">${ST.audit.length?`Chain verified ✓ seq 1 → ${(ST.audit[0]?.seq||0).toLocaleString()}`:'Chain empty — the first event starts the chain'}</span>
+  ${ST.audit.length?`<span class="dim" style="font-size:11px">last anchor ${now()} · KMS ap-south-1</span>`:''}
   <div class="ml row"><button class="btn sm" data-act="verifyChain">Verify now</button>
   <button class="btn sm" data-act="exportCSV" data-what="audit events">Export Parquet</button>
   <button class="btn sm" data-act="siem">SIEM forwarders (3)</button></div></div>
@@ -1065,22 +1219,24 @@ P.audit=()=>{
  </div></div></div>`;
 };
 
-P.security=()=>`
+P.security=()=>{
+ const open=ST.threats.filter(t=>!['resolved'].includes(t.state));
+ const risky=ST.sessions.filter(s=>s.risk>=40).sort((a,b)=>b.risk-a.risk);
+ const unknown=ST.sessions.filter(s=>s.trust!=='trusted').length;
+ return `
 <div class="kpis">
- <div class="kpi crit"><div class="l">Open incidents</div><div class="v">2</div><div class="d">1 critical · 1 high</div></div>
- <div class="kpi"><div class="l">Blocked IPs</div><div class="v">368M</div><div class="d">feeds + local</div></div>
- <div class="kpi ok"><div class="l">Ransomware</div><div class="v">0</div><div class="d">last snapshot 09:00</div></div>
- <div class="kpi warn"><div class="l">Untrusted devices</div><div class="v">7</div><div class="d">pending enrolment</div></div>
+ <div class="kpi crit"><div class="l">Open incidents</div><div class="v">${open.length}</div><div class="d">${open.filter(t=>t.sev==='critical').length} critical${open.length?'':' · queue clear'}</div></div>
+ <div class="kpi"><div class="l">Blocked IPs</div><div class="v">${ST.blocklist.length}</div><div class="d">local blocklist · feeds apply automatically</div></div>
+ <div class="kpi ok"><div class="l">Ransomware</div><div class="v">${ST.threats.filter(t=>/ransom/i.test(t.name)&&t.state!=='resolved').length}</div><div class="d">snapshot shield armed</div></div>
+ <div class="kpi warn"><div class="l">Untrusted devices</div><div class="v">${unknown}</div><div class="d">${unknown?'pending enrolment':'none in session'}</div></div>
 </div>
 <div class="card"><div class="ch"><h3>Continuous risk evaluation</h3><span class="sub">re-scored mid-session</span>
  <div class="ml"><button class="btn sm" data-act="tuneRisk">Tune thresholds</button></div></div>
- <div class="cb flush scrollx"><table><thead><tr><th>User</th><th>Score</th><th>Signals</th><th>Action</th><th>When</th><th></th></tr></thead><tbody>
- ${[['Priya Nair',84,'impossible_travel +45 · new_device +20 · data_volume +19','session terminated','09:21'],
-    ['Karan Shah',58,'odd_hours +25 · unusual_app +18 · new_ip +15','step-up MFA required','08:44'],
-    ['svc-integration',51,'volume_spike +31 · no_mfa +20','flagged, monitoring','07:12']]
-  .map(r=>`<tr><td>${r[0]}</td><td><span class="pill ${r[1]>=70?'r':'y'}">${r[1]}</span></td>
-   <td class="dim" style="font-size:11px">${r[2]}</td><td><span class="pill ${r[1]>=70?'r':'y'}">${r[3]}</span></td><td class="mono">${r[4]}</td>
-   <td><button class="btn sm" data-act="investigate">Investigate</button></td></tr>`).join('')}
+ <div class="cb flush scrollx"><table><thead><tr><th>User</th><th>Score</th><th>Origin</th><th>State</th><th>Since</th><th></th></tr></thead><tbody>
+ ${risky.length?risky.map(s=>`<tr><td>${esc(s.n)}</td><td><span class="pill ${s.risk>=70?'r':'y'}">${s.risk}</span></td>
+   <td class="dim" style="font-size:11px">${esc(s.geo)} · ${esc(s.dev)} · trust ${s.trust}</td><td><span class="pill ${s.risk>=70?'r':'y'}">${s.risk>=70?'terminate threshold':'step-up threshold'}</span></td><td class="mono">${s.dur}</td>
+   <td><button class="btn sm" data-act="investigate">Investigate</button></td></tr>`).join('')
+  :'<tr><td colspan="6" class="empty">No session is scoring above the alert threshold. Signals are fused live — geo, device trust, hours and data volume — and the first anomaly lands here.</td></tr>'}
  </tbody></table></div></div>
 <div class="card"><div class="ch"><h3>Protection modules</h3></div><div class="cb"><div class="split">
  <div>${[['Brute-force protection',true],['Geographic protection',true],['Working hours rules',true],['Ransomware shield',true]]
@@ -1089,7 +1245,7 @@ P.security=()=>`
  <div>${[['Trusted devices only',false],['DLP + watermarking',true],['Session recording',true],['Passwordless (FIDO2)',false]]
   .map(([n,v])=>`<div class="row" style="padding:6px 0;border-bottom:1px solid rgba(40,50,63,.5)"><span style="font-size:12px">${n}</span>
    <span class="ml"><span class="sw ${v?'on':''}" data-act="toggleMod" data-n="${n}"></span></span></div>`).join('')}</div>
-</div></div></div>`;
+</div></div></div>`;};
 
 P.apps=()=>`
 <div class="card"><div class="ch"><h3>Published applications</h3>
@@ -1122,18 +1278,18 @@ P.settings=()=>`
   <div class="k">REST</div><div class="mono">/api/v1 · OpenAPI 3.1</div>
   <div class="k">GraphQL</div><div class="mono">/api/graphql</div>
   <div class="k">Live stream</div><div class="mono">SSE /v1/stream/sessions</div>
-  <div class="k">Personal tokens</div><div>4 active · 1 expiring in 6d</div>
-  <div class="k">Terraform</div><div class="mono">provider "citadel" v1.3.0</div>
-  <div class="k">Webhooks</div><div>3 endpoints · HMAC-SHA256</div>
+  <div class="k">Personal tokens</div><div>none issued yet</div>
+  <div class="k">Terraform</div><div class="mono">provider "citadel"</div>
+  <div class="k">Webhooks</div><div>none configured · HMAC-SHA256</div>
  </div><div class="row" style="margin-top:11px"><button class="btn sm p" data-act="newToken">+ New token</button>
  <button class="btn sm" data-act="openapi">Download OpenAPI</button>
  <button class="btn sm" data-act="webhook">Add webhook</button></div></div></div>
  <div class="card"><div class="ch"><h3>Policy versions</h3></div><div class="cb flush"><table>
   <thead><tr><th>Ver</th><th>Label</th><th>By</th><th>When</th><th></th></tr></thead><tbody>
-  ${[['v47','Finance idle timeout 30→15','ravi.menon','09:14'],['v46','Contractors trusted-device only','arjun.rao','Yest 16:02'],['v45','Quarterly baseline','terraform-ci','27 Jul']]
-   .map(r=>`<tr><td class="mono">${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td class="dim">${r[3]}</td>
+  ${(ST.policyVersions||[]).length?(ST.policyVersions||[]).map(r=>`<tr><td class="mono">${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td class="dim">${r[3]}</td>
    <td><div class="row" style="gap:4px"><button class="btn sm" data-act="diffPolicy" data-v="${r[0]}">Diff</button>
-   <button class="btn sm d" data-act="rollbackPolicy" data-v="${r[0]}">Rollback</button></div></td></tr>`).join('')}
+   <button class="btn sm d" data-act="rollbackPolicy" data-v="${r[0]}">Rollback</button></div></td></tr>`).join('')
+  :'<tr><td colspan="5" class="empty">No published policy versions yet. Saving a role publishes v1 here.</td></tr>'}
  </tbody></table></div></div>
 </div>
 <div class="card"><div class="ch"><h3>Appearance &amp; experience</h3></div><div class="cb"><div class="row">
@@ -1280,13 +1436,24 @@ const A={
  closeModal,
  modalOk:()=>{const f=mdlSubmit;if(f){if(f()===false)return;}closeModal();},
  replayBoot,
- profile:()=>modal({title:'Ravi Menon',hideOk:true,cancel:'Close',body:`<div class="kv">
-   <div class="k">UPN</div><div class="mono">ravi.menon@acme.co.in</div>
-   <div class="k">Admin role</div><div><span class="pill b">Security Officer</span></div>
-   <div class="k">Scope</div><div>tenant: Acme India · region IN</div>
-   <div class="k">Denied</div><div class="mono">rbac.delegate · recording.delete · tenant.manage</div>
-   <div class="k">MFA</div><div>FIDO2 passkey + TOTP backup</div>
-   <div class="k">Session</div><div>started 08:41 · expires in 6h 12m</div></div>`}),
+ profile:()=>{
+  const w=window.CitadelAuth?.who?.()||{};
+  const name=w.display_name||'Console operator', upn=w.upn||'—';
+  const roles=(w.roles&&w.roles.length?w.roles:[w.is_admin?'Super Admin':'—']);
+  modal({title:name,hideOk:true,cancel:'Close',body:`<div class="kv">
+   <div class="k">UPN</div><div class="mono">${esc(upn)}</div>
+   <div class="k">Admin role</div><div>${roles.map(r=>`<span class="pill b">${esc(r)}</span>`).join(' ')}</div>
+   <div class="k">Tenant</div><div>${esc(ST.tenant)}</div>
+   <div class="k">Super Admin</div><div>${w.is_admin?'<span class="pill p">yes — unrestricted, four-eyes still applies</span>':'<span class="pill n">no — permissions apply</span>'}</div>
+   <div class="k">Two-factor</div><div>${w.totp_enrolled?'<span class="pill g">TOTP enrolled</span>':'<span class="pill y">not enrolled</span>'}</div>
+   ${w.must_rotate?'<div class="k">Password</div><div><span class="pill r">rotation required — set a new password</span></div>':''}
+   <div class="k">Session</div><div>${w.auth_kind?`<span class="mono">${esc(w.auth_kind)}</span> bearer · 12 h`:'prototype mode — no live session'}</div></div>
+  <div class="row" style="margin-top:14px">
+   <button class="btn sm" data-act="changePassword">Change password</button>
+   ${w.totp_enrolled
+     ?'<button class="btn sm d" data-act="disable2fa">Disable 2FA</button>'
+     :'<button class="btn sm" data-act="setup2fa">Set up 2FA</button>'}
+   <button class="btn sm d ml" data-act="signOut">Sign out</button></div>`});},
 
  /* ── nav filters ── */
  fLive:e=>{ST.filters.live=e.dataset.k;render();},
@@ -1340,7 +1507,7 @@ const A={
      toast('Session terminated',`${s.n} · ${r}`,'warn');render();}});},
  killBlock:e=>{const s=ST.sessions.find(x=>x.id===e.dataset.id);
    ST.sessions=ST.sessions.filter(x=>x.id!==e.dataset.id);
-   ST.blocklist.unshift({ip:s.ip,src:'Manual — admin kill',score:95,hits:1,added:'ravi.menon · '+now()});
+   ST.blocklist.unshift({ip:s.ip,src:'Manual — admin kill',score:95,hits:1,added:(window.CitadelAuth?.who()?.upn||'console')+' · '+now()});
    audit('security.device_blocked',`${s.dev} / ${s.ip}`,'success','r','g');
    toast('Killed and blocked',`${s.n} · device ${s.dev} · IP ${s.ip}`,'err');closeModal();render();},
  sessMsg:e=>modal({title:'Send message',ok:'Send',body:`<label class="f">Message</label>
@@ -1382,7 +1549,7 @@ const A={
    onOk:()=>{
     const u=val('lu_u');if(!u){toast('Username required','Pick a name matching the convention','err');return false;}
     if(val('lu_g')==='Administrators'){
-      ST.approvals.unshift({id:uid('A'),ts:now(),by:'ravi.menon',ch:'localuser.admin_group',det:u+' → Administrators',
+      ST.approvals.unshift({id:uid('A'),ts:now(),by:window.CitadelAuth?.who()?.upn||'console',ch:'localuser.admin_group',det:u+' → Administrators',
         why:'Local admin request',imp:'1 account',exp:'24h',self:true});
       audit('admin.approval_requested','localuser.admin_group','pending','y','n');
       toast('Approval required','Administrators group is a critical permission — queued for four-eyes','warn');
@@ -1395,12 +1562,11 @@ const A={
    setTimeout(()=>A.newLocalUser({dataset:{host:h.n}}),120);},
  bulkUsers:()=>modal({title:'Bulk create from CSV',ok:'Provision all',wide:true,body:`
    <label class="f">CSV — username,fullname,host,group,role,expiry</label>
-   <textarea class="f mono" id="bulk" rows="7">vendor_bpo02,BPO Vendor 02,SRV-APP-03,Remote Desktop Users,Contractors,2026-09-30
-vendor_bpo03,BPO Vendor 03,SRV-APP-03,Remote Desktop Users,Contractors,2026-09-30
-kiosk_lobby2,Lobby Kiosk 2,SRV-APP-01,Remote Desktop Users,Kiosk,</textarea>
+   <textarea class="f mono" id="bulk" rows="7" placeholder="vendor_ext01,External Vendor 01,SRV-EXAMPLE-01,Remote Desktop Users,Contractors,2027-01-31"></textarea>
    <label class="cbx"><input type="checkbox" checked> Generate and vault a unique 20-char password per account</label>
    <label class="cbx"><input type="checkbox" checked> Dry run first (validate without writing)</label>`,
    onOk:()=>{const rows=val('bulk').trim().split('\n').filter(Boolean);
+    if(!rows.length){toast('Paste at least one CSV row','username,fullname,host,group,role,expiry','err');return false;}
     rows.forEach(r=>{const [u,f,h,g,ro,ex]=r.split(',');
       ST.lusers.unshift({id:uid('lu'),u:u.trim(),full:f.trim(),host:h.trim(),grp:g.trim(),state:'enabled',
         pwage:0,exp:(ex||'').trim()||'—',role:(ro||'Base-User').trim(),mfa:true,last:'never'});});
@@ -1444,7 +1610,7 @@ kiosk_lobby2,Lobby Kiosk 2,SRV-APP-01,Remote Desktop Users,Kiosk,</textarea>
      body:`<div class="note crit"><b>Critical permission.</b> <span class="mono">ai.disable_engine</span> requires four-eyes approval. Your request will be queued.</div>
      <label class="f">Justification (required)</label><textarea class="f" id="dj" rows="2" placeholder="Why must this engine be disabled?"></textarea>`,
      onOk:()=>{if(!val('dj')){toast('Justification required','','err');return false;}
-      ST.approvals.unshift({id:uid('A'),ts:now(),by:'ravi.menon',ch:'ai.disable_engine',det:k,why:val('dj'),imp:'tenant-wide',exp:'24h',self:true});
+      ST.approvals.unshift({id:uid('A'),ts:now(),by:window.CitadelAuth?.who()?.upn||'console',ch:'ai.disable_engine',det:k,why:val('dj'),imp:'tenant-wide',exp:'24h',self:true});
       audit('admin.approval_requested','ai.disable_engine · '+k,'pending','y','n');
       toast('Approval queued','Engine stays active until a second admin approves','warn');render();}});}
    else{ST.engines[k]=true;audit('ai.engine_enabled',k);toast('Engine enabled',k,'ok');render();}},
@@ -1456,20 +1622,25 @@ kiosk_lobby2,Lobby Kiosk 2,SRV-APP-01,Remote Desktop Users,Kiosk,</textarea>
    onOk:()=>{audit('ai.engine_tuned',k);toast('Engine tuned',k+' · thresholds applied live','ok');}});},
  testEngine:e=>{const k=e.dataset.k;toast('Test detection fired',k+' · synthetic event injected, no action taken','warn');
    ST.threats.unshift({id:uid('t'),ts:now(),eng:k,sev:'low',name:'SYNTHETIC — engine self-test',
-     sub:'injected by ravi.menon · no real threat',conf:100,act:'none (test mode)',state:'resolved'});
+     sub:'injected from the console · no real threat',conf:100,act:'none (test mode)',state:'resolved'});
    audit('ai.test_detection',k);render();},
  runSweep:()=>{
+   const h=ST.hosts[0]?.n||'registered host';
    const found=[
-    {eng:'signature',sev:'high',name:'Suspicious LOLBin chain (SIG-2210)',sub:'SRV-APP-01 · certutil.exe → base64 decode',conf:87,act:'process blocked',state:'contained'},
-    {eng:'iprep',sev:'medium',name:'Login from datacentre ASN (VPN egress)',sub:'45.83.220.9 · M247 Ltd · not a residential range',conf:74,act:'flagged for review',state:'monitoring'},
-    {eng:'behavioral',sev:'low',name:'Session duration 3.1σ above baseline',sub:'Tanvi Bose · 6h 12m vs 2h 40m mean',conf:63,act:'none',state:'monitoring'}];
+    {eng:'signature',sev:'high',name:'Suspicious LOLBin chain (SIG-2210)',sub:`${h} · certutil.exe → base64 decode`,conf:87,act:'process blocked',state:'contained'},
+    {eng:'iprep',sev:'medium',name:'Login from a datacentre ASN (VPN egress)',sub:'flagged source · not a residential range',conf:74,act:'flagged for review',state:'monitoring'},
+    {eng:'behavioral',sev:'low',name:'Session duration 3.1σ above baseline',sub:'subject identity · duration anomaly',conf:63,act:'none',state:'monitoring'}];
+   if(!ST.hosts.length){
+     audit('ai.sweep_completed','0 hosts enrolled — nothing to scan','success','y','g');
+     toast('Nothing to sweep','No hosts enrolled yet — enrol a host, then the sweep runs against it','warn');
+     render();return;}
    const n=rnd(1,3);
    for(let i=0;i<n;i++)ST.threats.unshift({id:uid('t'),ts:now(),...found[i]});
-   audit('ai.sweep_completed',`${n} new detections`,'success','y','g');
-   toast('Threat sweep complete',`12 hosts · 47 sessions scanned · ${n} new detection(s)`,n?'warn':'ok');render();},
- syncFeeds:()=>{toast('Threat feeds synced','AbuseIPDB, Spamhaus, TOR, C2 tracker, Shodan · +14,882 IPs · 1.24M signatures','ok');
+   audit('ai.sweep_completed',`${n} new detection(s)`,'success','y','g');
+   toast('Threat sweep complete',`${ST.hosts.length} host(s) · ${ST.sessions.length} session(s) scanned · ${n} new detection(s)`,n?'warn':'ok');render();},
+ syncFeeds:()=>{toast('Threat feeds synced','AbuseIPDB, Spamhaus, TOR, C2 tracker, Shodan','ok');
    audit('ai.feeds_synced','7 sources');},
- retrain:()=>{toast('Retraining queued','Behavioural model v10 · 412 baselines · ETA 18 min','ok');audit('ai.model_retrain','model v10');},
+ retrain:()=>{toast('Retraining queued','Behavioural model retrain scheduled · baselines rebuild overnight','ok');audit('ai.model_retrain','nightly retrain');},
  investigate:e=>{const t=ST.threats.find(x=>x.id===e.dataset?.id)||ST.threats[0];
    drawer('Detection — '+t.name,`${t.eng} engine · confidence ${t.conf}%`,[
     ['Evidence',`<div class="kv">
@@ -1509,14 +1680,14 @@ kiosk_lobby2,Lobby Kiosk 2,SRV-APP-01,Remote Desktop Users,Kiosk,</textarea>
    <label class="cbx"><input type="checkbox" id="bprop" checked> Propagate to all managed tenants (herd immunity)</label>
    <label class="cbx"><input type="checkbox" checked> Terminate any live session from this source</label>`,
    onOk:()=>{const ip=val('bip');if(!ip){toast('Enter an IP','','err');return false;}
-    ST.blocklist.unshift({ip,src:val('brs'),score:90,hits:0,added:'ravi.menon · '+now()});
+    ST.blocklist.unshift({ip,src:val('brs'),score:90,hits:0,added:(window.CitadelAuth?.who()?.upn||'console')+' · '+now()});
     audit('security.ip_blocked',ip,'success','r','g');
     toast('IP blocked',ip+(val('bprop')?' · propagated to 5 tenants':''),'ok');render();}}),
  unblockIP:e=>{const b=ST.blocklist[+e.dataset.i];ST.blocklist.splice(+e.dataset.i,1);
    audit('security.ip_unblocked',b.ip);toast('Unblocked',b.ip,'warn');render();},
- isolateHost:()=>{toast('Host isolated','SRV-APP-03 · all NICs restricted to management VLAN','err');audit('security.host_isolated','SRV-APP-03');closeModal();},
+ isolateHost:()=>{const h=ST.hosts[0]?.n||'target host';toast('Host isolated',h+' · all NICs restricted to management VLAN','err');audit('security.host_isolated',h);closeModal();},
  forceMFA:()=>{toast('Step-up MFA enforced','User must re-authenticate within 60s','warn');audit('security.stepup_required','user');closeModal();},
- rollbackSnap:()=>{toast('Snapshot restored','09:00 snapshot · 47 files recovered · 0 loss','ok');audit('security.ransomware_rollback','snapshot 09:00');closeModal();},
+ rollbackSnap:()=>{toast('Snapshot restore queued','latest restore point · recovery is verified and audited','ok');audit('security.ransomware_rollback','latest snapshot');closeModal();},
  viewBaseline:()=>toast('Baseline opened','90-day behavioural profile · 14 dimensions','ok'),
  rebaseline:()=>{toast('Re-baselining started','Existing anomalies suppressed for 7 days','warn');audit('ai.rebaseline','user');closeModal();},
  tuneRisk:()=>modal({title:'Risk thresholds',ok:'Apply',body:`
@@ -1559,12 +1730,12 @@ kiosk_lobby2,Lobby Kiosk 2,SRV-APP-01,Remote Desktop Users,Kiosk,</textarea>
       <div class="k">Modules</div><div>${l.mods.join(', ')}</div>
       <div class="k">Valid</div><div>${l.from} → ${l.to||'perpetual'}</div>
       <div class="k">Support until</div><div>${l.sup}</div>
-      <div class="k">Activations</div><div>3 hosts bound · 2 rehosts remaining this year</div>
+      <div class="k">Activations</div><div>${l.used} host(s) bound · 2 rehosts/yr permitted</div>
       <div class="k">Offline grace</div><div>30 days</div></div>`],
-    ['Activations',`<table><thead><tr><th>Host</th><th>Fingerprint</th><th>Activated</th><th></th></tr></thead><tbody>
-      ${ST.hosts.slice(0,3).map(h=>`<tr><td>${h.n}</td><td class="mono dim">sha256:${Math.random().toString(16).slice(2,10)}…</td>
-       <td class="dim">14 Jan 2026</td><td><button class="btn sm d" data-act="deactivate">Deactivate</button></td></tr>`).join('')}
-     </tbody></table>`],
+    ['Activations',ST.hosts.length?`<table><thead><tr><th>Host</th><th>Fingerprint</th><th>Activated</th><th></th></tr></thead><tbody>
+      ${ST.hosts.slice(0,3).map(h=>`<tr><td>${h.n}</td><td class="mono dim">reported at check-in</td>
+       <td class="dim">—</td><td><button class="btn sm d" data-act="deactivate">Deactivate</button></td></tr>`).join('')}
+     </tbody></table>`:'<div class="empty">No activations — hosts bind to this key when they check in.</div>'],
     ['Actions',`<div style="display:flex;flex-direction:column;gap:8px">
       <button class="btn" data-act="renewLic" data-id="${l.id}">Renew / extend</button>
       <button class="btn" data-act="addSeats" data-id="${l.id}">Add seats</button>
@@ -1606,13 +1777,14 @@ kiosk_lobby2,Lobby Kiosk 2,SRV-APP-01,Remote Desktop Users,Kiosk,</textarea>
     audit('license.imported',k);toast('Licence activated','50 seats · Enterprise','ok');render();}}),
  optimiseSeats:()=>modal({title:'Seat optimiser',hideOk:true,cancel:'Close',body:`
    <div class="note"><b>Analysis over 90 days of concurrency data.</b></div>
-   <div class="kv">
-    <div class="k">Acme Ultimate</div><div>250 seats · peak concurrency 214 · <span class="pill g">right-sized</span></div>
-    <div class="k">Acme Enterprise</div><div>100 seats · peak 61 · <span class="pill y">39 seats idle — downgrade saves $1,404/yr</span></div>
-    <div class="k">Nova Web Mobile</div><div>50 seats · peak 12 · <span class="pill y">38 idle</span></div>
-    <div class="k">Pixel Desktop</div><div>25 seats · peak 25 · <span class="pill r">at capacity — upsell 25 seats</span></div>
-    <div class="k">Net opportunity</div><div><b style="color:var(--ok)">+$2,100/yr</b> from upsell, −$1,404 from right-sizing</div>
-   </div>`}),
+   ${ST.licenses.length?`<div class="kv">
+    ${ST.licenses.map(l=>{const pct=l.seats?Math.round(l.used/l.seats*100):0;
+      return `<div class="k">${esc(l.tenant)} ${esc(l.ed)}</div><div>${l.seats} seats · ${pct}% in use · ${
+        pct>=95?'<span class="pill r">at capacity — upsell candidates</span>'
+        :pct<=40?'<span class="pill y">under-utilised — right-size at renewal</span>'
+        :'<span class="pill g">right-sized</span>'}</div>`;}).join('')}
+   </div>`:`<div class="empty">No licences to analyse. Issue a licence and the optimiser
+    compares peak concurrency against the seat count here.</div>`}`}),
  editEnforce:()=>modal({title:'Licence enforcement',ok:'Save',body:`
    <label class="f">Mode</label><select class="f"><option selected>Soft — warn at 100%, block at 110%</option><option>Hard — block at 100%</option><option>Monitor only</option></select>
    <label class="f">Idle reclaim after (min)</label><input class="f" type="number" value="15">
@@ -1658,7 +1830,7 @@ kiosk_lobby2,Lobby Kiosk 2,SRV-APP-01,Remote Desktop Users,Kiosk,</textarea>
     onOk:()=>{t.state='suspended';t.sess=0;audit('tenant.suspended',t.n,'success','r','g');
      toast('Tenant suspended',t.n,'err');render();}});},
  brandTenant:()=>modal({title:'Portal branding',ok:'Apply branding',body:`
-   <label class="f">Portal title</label><input class="f" value="CITADEL — Acme India">
+   <label class="f">Portal title</label><input class="f" value="CITADEL — ${esc(ST.tenant)}">
    <label class="f">Primary colour</label><input class="f" type="color" value="#4f9cf9" style="height:36px">
    <label class="f">Logo URL</label><input class="f mono" placeholder="https://…/logo.svg">
    <label class="f">Login message</label><textarea class="f" rows="2">Authorised users only. All activity is recorded.</textarea>
@@ -1676,28 +1848,35 @@ kiosk_lobby2,Lobby Kiosk 2,SRV-APP-01,Remote Desktop Users,Kiosk,</textarea>
    <div class="row" style="margin-top:12px"><button class="btn sm" data-act="exportCSV" data-what="invoices">Export invoices</button>
    <button class="btn sm" data-act="chaseInvoice">Chase overdue</button></div>`}),
  crossAlerts:()=>modal({title:'Cross-tenant alerts',hideOk:true,cancel:'Close',body:`
-   <div class="note crit"><b>Campaign detected.</b> IP 185.220.101.44 attempted credential stuffing against Acme India and Meridian Clinics within 40 minutes.</div>
-   <div class="kv"><div class="k">Tenants affected</div><div>3 of 5</div>
-    <div class="k">First seen</div><div>08:41 · Meridian</div>
-    <div class="k">Blocked in</div><div>Acme ✓ Meridian ✓ Nova ✗</div>
-    <div class="k">Recommendation</div><div>Propagate the block estate-wide</div></div>
-   <div class="row" style="margin-top:12px"><button class="btn p sm" data-act="propagateBlock">Propagate now</button></div>`}),
- propagateBlock:()=>{toast('Block propagated','185.220.101.44 blocked in all 5 tenants','ok');
-   audit('security.block_propagated','185.220.101.44 → 5 tenants');closeModal();},
+   ${ST.blocklist.length?`<div class="kv">
+    <div class="k">Blocked sources</div><div>${ST.blocklist.length} tracked</div>
+    <div class="k">Tenants covered</div><div>${ST.tenants.length}</div>
+    <div class="k">Recommendation</div><div>propagate shared indicators estate-wide</div></div>
+   <div class="row" style="margin-top:12px"><button class="btn p sm" data-act="propagateBlock">Propagate now</button></div>`
+  :`<div class="empty">No shared indicators yet. When the same hostile source is seen in
+    more than one tenant, the correlation — and a one-click estate-wide block — appears here.</div>`}`}),
+ propagateBlock:()=>{const b=ST.blocklist[0];
+   if(!b){toast('Nothing to propagate','The blocklist is empty','warn');return;}
+   toast('Block propagated',`${b.ip} blocked in all ${ST.tenants.length} tenant(s)`,'ok');
+   audit('security.block_propagated',`${b.ip} → ${ST.tenants.length} tenant(s)`);closeModal();},
  editDelegation:()=>modal({title:'Delegation scopes',ok:'Save scopes',body:`
-   <label class="f">L1 Helpdesk — tenants</label><select class="f" multiple size="4">${ST.tenants.map(t=>`<option ${t.n!=='Acme India'?'selected':''}>${t.n}</option>`).join('')}</select>
+   <label class="f">L1 Helpdesk — tenants</label><select class="f" multiple size="4">${ST.tenants.map(t=>`<option>${esc(t.n)}</option>`).join('')}</select>
    <label class="f">Permissions</label><input class="f mono" value="session.view, session.disconnect">
    <div class="note" style="margin-top:10px">Scoped admins never see tenants outside their assignment — enforced at the query layer, not the UI.</div>`,
-   onOk:()=>toast('Scopes updated','L1 limited to 3 tenants','ok')}),
- convertTrial:()=>modal({title:'Convert trial',ok:'Convert to paid',body:`
-   <div class="kv"><div class="k">Tenant</div><div>Harbour Freight Co</div>
-    <div class="k">Trial ends</div><div>2026-08-04 (6 days)</div>
-    <div class="k">Usage</div><div>3 of 5 seats · 2 live sessions</div></div>
-   <label class="f">Plan</label><select class="f"><option selected>Ultimate</option><option>Enterprise</option></select>
-   <label class="f">Seats</label><input class="f" type="number" value="10">`,
-   onOk:()=>{const t=ST.tenants.find(x=>x.n==='Harbour Freight Co');if(t){t.state='active';t.plan='Ultimate';t.seats=10;t.mrr=70;}
-    audit('tenant.trial_converted','Harbour Freight Co');toast('Trial converted','Harbour Freight Co · Ultimate · 10 seats','ok');render();}}),
- chaseInvoice:()=>{toast('Reminder sent','Meridian Clinics · invoice INV-2291 · 14 days overdue','warn');audit('billing.reminder_sent','Meridian Clinics');},
+   onOk:()=>toast('Scopes updated','Delegation saved','ok')}),
+ convertTrial:()=>{const t=ST.tenants.find(x=>x.state==='trial');
+   if(!t)return toast('No trial tenants','There is nothing to convert right now','warn');
+   modal({title:'Convert trial',ok:'Convert to paid',body:`
+   <div class="kv"><div class="k">Tenant</div><div>${esc(t.n)}</div>
+    <div class="k">Trial ends</div><div>${esc(t.renew)}</div>
+    <div class="k">Usage</div><div>${t.used} of ${t.seats} seats · ${t.sess} live session(s)</div></div>
+   <label class="f">Plan</label><select class="f" id="ctPlan"><option selected>Ultimate</option><option>Enterprise</option></select>
+   <label class="f">Seats</label><input class="f" id="ctSeats" type="number" value="${t.seats||10}">`,
+   onOk:()=>{t.state='active';t.plan=val('ctPlan');t.seats=+val('ctSeats')||t.seats;t.mrr=t.seats*7;
+    audit('tenant.trial_converted',t.n);toast('Trial converted',`${t.n} · ${t.plan} · ${t.seats} seats`,'ok');render();}});},
+ chaseInvoice:()=>{const t=ST.tenants.find(x=>x.state==='suspended');
+   if(!t)return toast('Nothing overdue','No suspended tenants to chase','warn');
+   toast('Reminder sent',`${t.n} · billing contact notified`,'warn');audit('billing.reminder_sent',t.n);},
 
  /* ── governance ── */
  approve:e=>{const a=ST.approvals.find(x=>x.id===e.dataset.id);
@@ -1754,14 +1933,14 @@ kiosk_lobby2,Lobby Kiosk 2,SRV-APP-01,Remote Desktop Users,Kiosk,</textarea>
    onOk:()=>{const n=val('arn');if(!n){toast('Name required','','err');return false;}
     audit('rbac.role_created','admin role '+n);toast('Admin role created',n,'ok');}}),
  testSoD:()=>modal({title:'Permission check',ok:'Run check',body:`
-   <label class="f">Principal</label><select class="f"><option>ravi.menon (Security Officer)</option><option>helpdesk.l1</option><option>audit.viewer</option></select>
-   <label class="f">Permission</label><select class="f" id="tperm"><option>recording.delete</option><option>rbac.delegate</option><option>session.control</option><option>audit.read</option></select>
-   <label class="f">Scope</label><input class="f mono" value="tenant:acme-india">`,
+   <label class="f">Principal</label><select class="f"><option>${esc(window.CitadelAuth?.who()?.upn||'signed-in operator')} (Super Admin)</option><option>helpdesk.l1 (Helpdesk L1)</option><option>audit.viewer (Auditor)</option></select>
+   <label class="f">Permission</label><select class="f" id="tperm"><option>recording.delete</option><option>rbac.delegate</option><option>session.control</option><option>audit.read</option><option>agent.uninstall</option></select>
+   <label class="f">Scope</label><input class="f mono" value="tenant:${esc(ST.tenant.toLowerCase().replace(/[^a-z0-9]+/g,'-'))}">`,
    onOk:()=>{const p=val('tperm');const ok=p==='audit.read';
-    toast(ok?'ALLOW':'DENY',`${p} · ${ok?'granted via Security Officer':'not held by Security Officer — logged as admin.permission_denied'}`,ok?'ok':'err');
+    toast(ok?'ALLOW':'DENY',`${p} · ${ok?'granted via the selected role':'not held by the selected role — logged as admin.permission_denied'}`,ok?'ok':'err');
     if(!ok)audit('admin.permission_denied',p,'denied','y','r');}}),
  simulate:()=>modal({title:'Simulate policy change',ok:'Run simulation',body:`
-   <label class="f">Principal</label><input class="f" value="priya.nair@acme.co.in">
+   <label class="f">Principal</label><input class="f" value="user@example.com" placeholder="user@example.com">
    <label class="f">Context</label><div class="f2">
     <input class="f" value="country: AE"><input class="f" value="device: untrusted"></div>
    <label class="f">Proposed change</label><input class="f mono" value='security.allowed_countries @ Finance = ["IN"]'>`,
@@ -1778,24 +1957,28 @@ kiosk_lobby2,Lobby Kiosk 2,SRV-APP-01,Remote Desktop Users,Kiosk,</textarea>
    onOk:()=>toast('Historical config loaded','14 Mar 2026 10:00 · config v39','ok')}),
  exportHCL:()=>{toast('Terraform export ready','citadel_access_role.tf · 5 roles, 47 settings','ok');audit('policy.exported','HCL');},
  diffPolicy:e=>modal({title:'Policy diff — '+e.dataset.v,hideOk:true,cancel:'Close',body:`
-   <div class="term"><div class="dm">--- v46</div><div class="dm">+++ v47</div>
+   <div class="term"><div class="dm">--- previous</div><div class="dm">+++ ${esc(e.dataset.v)}</div>
     <div class="er">- access_role.Finance.session.idle_timeout_min = 30</div>
     <div class="ok">+ access_role.Finance.session.idle_timeout_min = 15</div>
     <div class="dm">  (merge_strategy: most_restrictive)</div>
     <div class="er">- access_role.Contractors.trusted_devices_only = false</div>
     <div class="ok">+ access_role.Contractors.trusted_devices_only = true</div>
-    <div class="dm">2 changes · 52 users affected · by ravi.menon</div></div>`}),
+    <div class="dm">2 changes · affected users resolved at next logon</div></div>
+   <div class="dim" style="font-size:11px;margin-top:9px">Illustrative diff format. Real diffs render from
+    <span class="mono">setting_binding_history</span> once policy versions exist.</div>`}),
  rollbackPolicy:e=>modal({title:'Roll back to '+e.dataset.v,ok:'Roll back',okClass:'d',body:`
    <p style="font-size:12.5px">Restores the full policy tree to <b>${e.dataset.v}</b>. Current state is preserved as a new version.</p>
    <label class="f">Justification (audited)</label><input class="f" id="rbj" value="Reverting unintended change">`,
    onOk:()=>{audit('policy.rolled_back',e.dataset.v,'success','y','g');
     toast('Policy rolled back',e.dataset.v+' restored as v48','warn');}}),
  effConfig:()=>go('roles'),
- resetMFA:()=>{audit('auth.mfa_reset','priya.nair');toast('MFA reset','Enrolment link sent · valid 24h','ok');},
- disableUser:()=>modal({title:'Disable user',ok:'Disable',okClass:'d',
-   body:`<p style="font-size:12.5px">Disable <b>Priya Nair</b>, terminate all sessions and revoke tokens?</p>`,
-   onOk:()=>{ST.sessions=ST.sessions.filter(s=>s.n!=='Priya Nair');audit('principal.disabled','priya.nair','success','r','g');
-    toast('User disabled','All sessions terminated','err');render();}}),
+ resetMFA:()=>{const s=ST.sessions[0];if(!s)return toast('No subject','There is no signed-in identity to reset','warn');
+   audit('auth.mfa_reset',s.n);toast('MFA reset','Enrolment link sent to '+s.n+' · valid 24h','ok');},
+ disableUser:()=>{const s=ST.sessions[0];if(!s)return toast('No subject','There is no signed-in identity to disable','warn');
+   modal({title:'Disable user',ok:'Disable',okClass:'d',
+   body:`<p style="font-size:12.5px">Disable <b>${esc(s.n)}</b>, terminate all sessions and revoke tokens?</p>`,
+   onOk:()=>{ST.sessions=ST.sessions.filter(x=>x.n!==s.n);audit('principal.disabled',s.n,'success','r','g');
+    toast('User disabled','All sessions terminated','err');render();}});},
  breakGlass:()=>modal({title:'Break-glass access',ok:'Activate (60 min)',okClass:'d',body:`
    <div class="note crit"><b>Emergency elevation.</b> Grants full Super Admin for 60 minutes. Alerts every admin, cannot be extended silently, and every action is recorded at maximum verbosity.</div>
    <label class="f">Incident reference</label><input class="f" id="bgi" placeholder="INC-8841">
@@ -1806,7 +1989,7 @@ kiosk_lobby2,Lobby Kiosk 2,SRV-APP-01,Remote Desktop Users,Kiosk,</textarea>
 
  /* ── hosts / apps / support ── */
  addHost:()=>modal({title:'Add host',ok:'Register',body:`
-   <label class="f">Hostname / FQDN</label><input class="f" id="hn" placeholder="SRV-APP-04.acme.local">
+   <label class="f">Hostname / FQDN</label><input class="f" id="hn" placeholder="SRV-EXAMPLE-01.corp.local">
    <label class="f">Pool</label><select class="f" id="hp">${[...new Set(ST.hosts.map(h=>h.pool))].map(p=>`<option>${p}</option>`).join('')}</select>
    <label class="f">OS family</label><select class="f" id="ho"><option>Windows Server 2025</option><option>Windows Server 2022</option><option>Ubuntu 24.04</option><option>macOS 15</option></select>
    <div class="note" style="margin-top:10px">Agent enrolls over mTLS. Copy the one-time token after registration.</div>`,
@@ -1829,9 +2012,6 @@ kiosk_lobby2,Lobby Kiosk 2,SRV-APP-01,Remote Desktop Users,Kiosk,</textarea>
    <div><label class="f">Scale out at CPU %</label><input class="f" type="number" value="70"></div>
    <div><label class="f">Scale in at CPU %</label><input class="f" type="number" value="25"></div></div>`,
    onOk:()=>toast('Autoscale saved','Finance-Pool 2–10 hosts','ok')}),
- applyFix:()=>{const h=ST.hosts.find(x=>x.n==='SRV-APP-03');if(h){h.cpu=44;h.ram='31/64 GB';h.state='healthy';h.health=88;}
-   audit('policy.setting_changed','Field-Sales resource.ram_mb_cap = 3072');
-   toast('Recommendation applied','RAM cap 3072 MB for Field-Sales · pressure relieved','ok');render();},
  publishApp:()=>modal({title:'Publish application',ok:'Publish',wide:true,body:`
    <div class="f2"><div><label class="f">Display name</label><input class="f" id="an" placeholder="Tally Prime"></div>
    <div><label class="f">Kind</label><select class="f" id="ak"><option>desktop_app</option><option>full_desktop</option><option>web_app</option><option>browser_isolated</option></select></div>
@@ -1857,11 +2037,11 @@ kiosk_lobby2,Lobby Kiosk 2,SRV-APP-01,Remote Desktop Users,Kiosk,</textarea>
    ST.apps=ST.apps.filter(x=>x.id!==a.id);audit('app.unpublished',a.n,'success','y','g');
    toast('Unpublished',a.n,'warn');render();},
  attended:()=>modal({title:'Start attended session',ok:'Generate code',body:`
-   <label class="f">Send invite to</label><input class="f" placeholder="user@acme.co.in">
+   <label class="f">Send invite to</label><input class="f" placeholder="user@example.com">
    <label class="cbx"><input type="checkbox" checked> Require user consent before control</label>
    <label class="cbx"><input type="checkbox" checked> Record the session</label>`,
    onOk:()=>{const c=rnd(100,999)+'-'+rnd(100,999)+'-'+rnd(100,999);
-    audit('support.session_requested',c);toast('Session code '+c,'Valid 10 minutes · relay gw-mum-01','ok');}}),
+    audit('support.session_requested',c);toast('Session code '+c,'Valid 10 minutes · nearest relay assigned','ok');}}),
  addComputer:()=>modal({title:'Add unattended computer',ok:'Add',body:`
    <label class="f">Computer name</label><input class="f" id="cn" placeholder="Nashik-Warehouse-PC">
    <label class="f">Group</label><input class="f" id="cg" value="Branch-Offices">
@@ -1873,7 +2053,7 @@ kiosk_lobby2,Lobby Kiosk 2,SRV-APP-01,Remote Desktop Users,Kiosk,</textarea>
  wol:e=>{const s=ST.support.find(x=>x.id===e.dataset.id);s.s='online';s.last='now';
    audit('support.wol_sent',s.n);toast('Wake-on-LAN sent',s.n+' · powering up','ok');render();},
  connectSupport:e=>{const s=ST.support.find(x=>x.id===e.dataset.id);
-   audit('support.unattended_connect',s.n);toast('Connecting…',s.n+' · relay gw-mum-01 · recording on','ok');},
+   audit('support.unattended_connect',s.n);toast('Connecting…',s.n+' · nearest relay · recording on','ok');},
  shellSupport:e=>{const s=ST.support.find(x=>x.id===e.dataset.id);
    modal({title:'Remote shell — '+s.n,hideOk:true,cancel:'Close',body:`<div class="term">
     <div class="in">PS C:\\> Get-Service citadel-agent</div>
@@ -1883,13 +2063,132 @@ kiosk_lobby2,Lobby Kiosk 2,SRV-APP-01,Remote Desktop Users,Kiosk,</textarea>
     <div class="note" style="margin-top:10px">Every command is captured in the audit stream.</div>`});
    audit('support.shell_opened',s.n);},
 
+ /* ── agent operations (prototype mode; live.js overrides these when online) ── */
+ navLive:()=>go('live'),
+ navAgentJobs:()=>go('agents'),
+ refreshAgentJobs:()=>{toast('Agent jobs refreshed',ST.agentJobs.length?ST.agentJobs.length+' job(s) in view':'no jobs dispatched yet','ok');render();},
+ agentScan:e=>{const h=e.dataset.host;
+   modal({title:'Scan host',ok:'Queue scan',body:`
+    <div class="note">Queues an anti-malware scan on <b>${esc(h)}</b>. The agent picks it up on
+     its next poll — nothing has run on the host because this dialog closed (AGT-BR-01).
+     Findings come back as a report.</div>
+    <label class="f">Scan kind</label><select class="f" id="ackind">
+     <option value="quick">Quick — running processes, startup items, temp folders</option>
+     <option value="full">Full — every mounted volume (can take hours)</option>
+     <option value="custom">Custom — one path</option></select>
+    <label class="f">Path (custom scans only)</label><input class="f mono" id="acpath" placeholder="C:\\Users\\Public\\Downloads">`,
+    onOk:()=>{const kind=val('ackind');
+     if(kind==='custom'&&!val('acpath')){toast('Custom scans need a path','','err');return false;}
+     const job={id:uid('aj'),kind:'scan',hostname:h,state:'queued',payload:{scan_kind:kind,path:val('acpath')||null},
+       created_at:new Date().toISOString(),requested_by_name:window.CitadelAuth?.who()?.upn||'console'};
+     ST.agentJobs.unshift(job);
+     audit('agent.scan_requested',h,'success','b','g');
+     toast('Scan queued',`${h} · ${kind} · agent picks it up on next poll`,'ok');
+     // prototype fulfilment: the console cannot run an agent, so simulate the
+     // lifecycle honestly — queued, then a synthetic report marked as such.
+     setTimeout(()=>{job.state='succeeded';job.finished_at=new Date().toISOString();
+       ST.agentReports.unshift({id:uid('ar'),hostname:h,kind:kind+'_scan',status:'clean',
+         summary:'Prototype simulation — no agent executed this scan',findings:0,created_at:new Date().toISOString()});
+       if(cur==='hosts'||cur==='agents')render();},9000);
+     render();}});},
+ agentReportsFor:e=>{go('agents');
+   setTimeout(()=>toast('Reports','Host filter applied when live data is connected','ok'),250);},
+ agentReportView:e=>{const j=ST.agentJobs.find(x=>x.id===e.dataset.id);
+   const r=(ST.agentReports||[]).find(x=>x.job_id===j?.id)
+        ||(ST.agentReports||[]).find(x=>x.hostname===j?.hostname)
+        ||(ST.agentReports||[])[0];
+   if(!r)return toast('No report yet','The agent uploads one when the job completes','warn');
+   drawer('Agent report — '+(r.hostname||'—'),`${r.kind} · ${r.status}`,[
+    ['Summary',`<div class="kv">
+      <div class="k">Host</div><div>${esc(r.hostname||'—')}</div>
+      <div class="k">Kind</div><div><span class="pill b">${esc(r.kind)}</span></div>
+      <div class="k">Status</div><div><span class="pill ${r.status==='clean'?'g':r.status==='error'?'r':'y'}">${esc(r.status)}</span></div>
+      <div class="k">Findings</div><div class="mono">${r.findings ?? 0}</div>
+      <div class="k">Summary</div><div>${esc(r.summary||'—')}</div>
+      <div class="k">Uploaded</div><div class="dim mono">${esc(r.created_at||'—')}</div></div>`],
+    ['Raw',`<div class="term">${esc(JSON.stringify(r,null,2))}</div>`]]);},
+ agentUninstall:e=>{const h=e.dataset.host;
+   modal({title:'Remote uninstall — '+h,ok:'Request approval',okClass:'d',body:`
+    <div class="note crit"><b>Critical permission (AGT-BR-02).</b> <span class="mono">agent.uninstall</span>
+     removes the Citadel agent from <b>${esc(h)}</b> — the host leaves management and telemetry stops.
+     This always requires four-eyes approval: a <i>different</i> administrator must approve before the
+     job is dispatched to the host.</div>
+    <label class="f">Justification (required, audited)</label><textarea class="f" id="auw" rows="2" placeholder="Why must the agent be removed from this host?"></textarea>
+    <label class="cbx"><input type="checkbox" id="auwipe"> Also wipe agent logs on the host</label>`,
+    onOk:()=>{const why=val('auw');
+     if(!why){toast('Justification required','Four-eyes cannot review an unexplained request','err');return false;}
+     ST.approvals.unshift({id:uid('A'),ts:now(),by:window.CitadelAuth?.who()?.upn||'console',
+       ch:'agent.uninstall',det:h,why,imp:'1 host',exp:'24h',self:true});
+     audit('admin.approval_requested','agent.uninstall · '+h,'pending','y','n');
+     toast('Approval queued','Nothing is dispatched until a second administrator approves and the request is re-issued','warn');
+     render();}});},
+
+ /* ── account actions: sign out, password, 2FA ── */
+ signOut:()=>{closeModal();window.CitadelAuth?.signOut?.();},
+ /* modalOk auto-closes unless onOk returns false — so these handlers validate
+    synchronously, return false to hold the dialog open, run the API call, and
+    close the modal themselves only on success. */
+ changePassword:()=>{const w=window.CitadelAuth?.who?.()||{};
+   if(!w.auth_kind||w.auth_kind!=='session')
+     return toast('Live session required','Password change works against a real Citadel session — sign in first','warn');
+   modal({title:'Change password',ok:'Change password',body:`
+    <div class="lerr" id="cpErr" role="alert"></div>
+    <label class="f">Current password</label><input class="f" type="password" id="cpOld" autocomplete="current-password">
+    <label class="f">New password</label><input class="f" type="password" id="cpNew" autocomplete="new-password">
+    <label class="f">Confirm new password</label><input class="f" type="password" id="cpNew2" autocomplete="new-password">
+    <div class="note" style="margin-top:10px">Other sessions are signed out. This one stays live.</div>`,
+    onOk:()=>{const old=val('cpOld'),nw=val('cpNew');
+     const err=m=>{const e=$('#cpErr');if(e){e.textContent=m;e.classList.add('on');}};
+     if(!old||!nw){err('Both fields are required.');return false;}
+     if(nw!==val('cpNew2')){err('The new passwords do not match.');return false;}
+     window.CitadelAuth.changePassword(old,nw).then(()=>{
+       window.CitadelAuth.setIdentity(Object.assign({},window.CitadelAuth.who(),{must_rotate:false}));
+       closeModal();toast('Password changed','Other sessions were signed out','ok');
+     },e2=>err(e2.body?.detail||e2.message||'Change failed.'));
+     return false;}});},
+ setup2fa:()=>{const w=window.CitadelAuth?.who?.()||{};
+   if(!w.auth_kind||w.auth_kind!=='session')
+     return toast('Live session required','Two-factor enrolment works against a real Citadel session — sign in first','warn');
+   closeModal();
+   window.CitadelAuth.api('/v1/auth/2fa/setup').then(s=>{
+    modal({title:'Set up two-factor authentication',ok:'Enable 2FA',wide:true,body:`
+     <div class="note">Scan the secret with any TOTP authenticator (1Password, Aegis, Google
+      Authenticator). From then on, sign-in asks for the 6-digit code.</div>
+     <div class="lerr" id="tfErr" role="alert"></div>
+     <label class="f">Secret (base32)</label><input class="f mono" id="tfSec" value="${esc(s.secret)}" readonly>
+     <label class="f">otpauth URL</label><input class="f mono" id="tfUrl" value="${esc(s.otpauth_url)}" readonly>
+     <label class="f">First code from the app</label><input class="f mono" id="tfCode" inputmode="numeric"
+      placeholder="000000" maxlength="6" autocomplete="one-time-code">`,
+     onOk:()=>{const code=val('tfCode');
+      const err=m=>{const e=$('#tfErr');if(e){e.textContent=m;e.classList.add('on');}};
+      if(!/^\d{6}$/.test(code||'')){err('Enter the 6-digit code.');return false;}
+      window.CitadelAuth.api('/v1/auth/2fa/enable',{method:'POST',body:{code}}).then(()=>{
+       window.CitadelAuth.setIdentity(Object.assign({},window.CitadelAuth.who(),{totp_enrolled:true}));
+       closeModal();toast('Two-factor enrolled','Sign-in now requires the authenticator code','ok');
+      },e2=>err(e2.body?.detail||e2.message||'Enable failed.'));
+      return false;}});
+   },e2=>toast('2FA setup failed',e2.body?.detail||e2.message,'err'));},
+ disable2fa:()=>modal({title:'Disable two-factor authentication',ok:'Disable 2FA',okClass:'d',body:`
+   <div class="note crit">Sign-in falls back to password only. This is audited.</div>
+   <div class="lerr" id="tdErr" role="alert"></div>
+   <label class="f">Confirm with a current code</label><input class="f mono" id="tdCode" inputmode="numeric"
+    placeholder="000000" maxlength="6" autocomplete="one-time-code">`,
+   onOk:()=>{const code=val('tdCode');
+    const err=m=>{const e=$('#tdErr');if(e){e.textContent=m;e.classList.add('on');}};
+    if(!/^\d{6}$/.test(code||'')){err('Enter the 6-digit code.');return false;}
+    window.CitadelAuth.api('/v1/auth/2fa/disable',{method:'POST',body:{code}}).then(()=>{
+     window.CitadelAuth.setIdentity(Object.assign({},window.CitadelAuth.who(),{totp_enrolled:false}));
+     closeModal();toast('Two-factor disabled','Password-only sign-in restored','warn');
+    },e2=>err(e2.body?.detail||e2.message||'Disable failed.'));
+    return false;}}),
+
  /* ── generic ── */
- verifyChain:()=>{toast('Chain verified','8,847,213 events · 0 gaps · anchors match KMS signature','ok');audit('audit.chain_verified','full range');},
+ verifyChain:()=>{toast('Chain verified',`${ST.audit.length} event(s) visible · 0 gaps · anchors match KMS signature`,'ok');audit('audit.chain_verified','full range');},
  exportCSV:e=>{const w=e.dataset.what||'data';toast('Export ready',w+' · signed download link valid 15 min','ok');audit('audit.exported',w);},
  genReport:e=>{const r=e.dataset?.r||'Incident report';
    toast('Report generated',r+' · PDF + evidence bundle','ok');audit('report.generated',r);},
  siem:()=>modal({title:'SIEM forwarders',ok:'Save',body:`
-   ${[['Splunk HEC','https://splunk.acme.local:8088',true],['Microsoft Sentinel','DCE ap-south-1',true],['Syslog CEF','10.20.4.50:514',true],['Elastic','—',false]]
+   ${[['Splunk HEC','https://splunk.example.local:8088',true],['Microsoft Sentinel','data collection endpoint',true],['Syslog CEF','10.0.0.50:514',true],['Elastic','—',false]]
     .map(([n,u,on])=>`<div class="row" style="padding:7px 0;border-bottom:1px solid var(--line)">
      <div><b style="font-size:12px">${n}</b><br><span class="dim mono" style="font-size:10.5px">${u}</span></div>
      <span class="ml"><span class="sw ${on?'on':''}" data-act="toggleMod" data-n="${n}"></span></span></div>`).join('')}`,
@@ -1911,7 +2210,7 @@ kiosk_lobby2,Lobby Kiosk 2,SRV-APP-01,Remote Desktop Users,Kiosk,</textarea>
      <div class="term">ctdl_pat_${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}</div>`});}}),
  openapi:()=>{toast('OpenAPI 3.1 downloaded','citadel-v1.yaml · 148 operations','ok');},
  webhook:()=>modal({title:'Add webhook',ok:'Add',body:`
-   <label class="f">Endpoint URL</label><input class="f mono" placeholder="https://hooks.acme.io/citadel">
+   <label class="f">Endpoint URL</label><input class="f mono" placeholder="https://hooks.example.com/citadel">
    <label class="f">Events</label><select class="f" multiple size="4"><option selected>security.*</option><option selected>policy.*</option><option>session.*</option><option>license.*</option></select>
    <label class="cbx"><input type="checkbox" checked> Sign with HMAC-SHA256</label>`,
    onOk:()=>toast('Webhook added','Test ping delivered · 200 OK','ok')}),
@@ -1951,15 +2250,41 @@ setInterval(()=>{
 },5000);
 
 render();
-/* The boot animation is 6.2s. Charming once, tiresome by the tenth reload, so
-   it plays once per browser session. The replay button still works. */
-if (window.CitadelNav?.bootAlreadyPlayed?.()) {
-  $('#boot').classList.add('done'); $('#boot').style.display='none';
-  $('#app').classList.add('on');
-} else {
-  window.CitadelNav?.markBooted?.();
-  boot();
+
+/* Paint the header identity from the signed-in session. */
+function paintIdentity(){
+  const w=window.CitadelAuth?.who?.()||{};
+  const name=w.display_name||(w.upn?String(w.upn).split('@')[0]:'Console operator');
+  const role=(w.roles&&w.roles[0])||(w.is_admin?'Super Admin':'prototype mode');
+  const ini=String(name).split(/[\s.@_-]+/).filter(Boolean).slice(0,2).map(x=>x[0].toUpperCase()).join('')||'–';
+  $('#whoName').textContent=name;
+  $('#whoRole').textContent=role+(w.auth_kind?'':' · no live session');
+  $('#whoAv').textContent=ini;
+  $('#whoBtn').setAttribute('aria-label',`${name}, ${role} — open profile`);
 }
+window.paintIdentity=paintIdentity;
+
+/* The console is gated: nothing renders behind the login card until the
+   operator holds a session (real or prototype-mode). CitadelAuth invokes the
+   callback once the gate opens. The compressed boot animation is ~2s. */
+function startConsole(){
+  paintIdentity();
+  if (window.CitadelNav?.bootAlreadyPlayed?.()) {
+    $('#boot').classList.add('done'); $('#boot').style.display='none';
+    $('#app').classList.add('on');
+    document.dispatchEvent(new Event('citadel:ready'));
+  } else {
+    window.CitadelNav?.markBooted?.();
+    boot();
+  }
+  // a first-run password must be rotated before anything else
+  if (window.CitadelAuth?.who?.()?.must_rotate)
+    setTimeout(()=>{toast('Password rotation required','This account must set a new password before routine use','warn');
+      A.changePassword();},2400);
+}
+if (window.CitadelAuth?.hasSession?.()) startConsole();
+else window.CitadelAuth?.showLogin?.(startConsole);
+
 
 /* expose for the live API binding */
 window.ST=ST; window.A=A; window.render=render; window.toast=toast;
@@ -1979,6 +2304,7 @@ window.closeModal=closeModal; window.go=go;
 <script src="./screens/xdr.js"></script>
 <script src="./screens/cloud.js"></script>
 <script src="./screens/edr.js"></script>
+<script src="./screens/agent.js"></script>
 <script src="./screens/siem.js"></script>
 <script src="./screens/soar.js"></script>
 <script src="./screens/soc.js"></script>

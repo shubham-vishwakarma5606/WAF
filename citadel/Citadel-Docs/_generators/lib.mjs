@@ -1,7 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-export const ROOT = '/home/user/Citadel-Docs';
+// Derived from this file's location: the docs tree lives vendored inside the
+// platform repository at citadel/Citadel-Docs, so the generators resolve
+// relative to themselves and work from any checkout path.
+export const ROOT = path.resolve(import.meta.dirname, '..');
+// The platform repository root (parent of citadel/).
+export const REPO = path.resolve(import.meta.dirname, '../../..');
 export const PAGE_LINES = 46;          // lines-per-page used for page estimates
 
 let written = [];

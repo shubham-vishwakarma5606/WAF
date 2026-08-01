@@ -5,18 +5,18 @@ One policy engine, one audit chain, one API — with licensing, an MSP portal,
 cross-platform local-user provisioning and a three-engine AI threat detector.
 
 ```
-2,247 tests · 0 failing
-88 database · 128 API · 45 agent · 128 phase1 · 135 phase2 · 135 phase3
-287 phase4 · 136 phase4b · 278 phase5 · 86 phase6 · 38 console
-284 screens · 36 docs · 115 browser
+2,180 tests · 0 failing (+ 115 browser where a browser binary is available)
+88 database · 135 API · 51 auth · 51 auth-local · 39 agent-jobs · 52 llm · 45 agent
+128 phase1 · 135 phase2 · 135 phase3 · 287 phase4 · 136 phase4b · 278 phase5
+86 phase6 · 73 fleet · 38 console · 102 console-gate · 285 screens · 36 docs
 ```
 
 **18 of 21 modules shipped, 3 partial, 0 planned** — every module is built.
-185 tables, 107 functions, 25 migrations, 24 route modules, 127 permissions,
-312 API operations, 15 console screens.
+207 tables, 109 functions, 27 migrations, 26 route modules, 132 permissions,
+337 API operations, 16 console screens.
 Status is derived from the codebase, not asserted — the build fails if the
 documentation and the router disagree. See
-`Citadel-Docs/01_Product/16-delivery-status.md` and `DOCS-INTEGRITY.md`. `PHASE1.md` … `PHASE6.md`
+`Citadel-Docs/01_Product/16-delivery-status.md` and `DOCS-INTEGRITY.md`. `PHASE1.md` … `PHASE7.md`
 record what each phase delivered and what it deliberately did not.
 
 **New here? Read `TESTING.md` — a ten-minute guided tour.**
@@ -30,7 +30,7 @@ on free tiers, step by step.
 **Going live? Read `GO-LIVE.md`** — what is real, what is simulated, what is
 free, and the four things only you can supply.
 
-The console meets WCAG 2.1 AA: 780 axe violations down to 0 across all 31
+The console meets WCAG 2.1 AA: 780 axe violations down to 0 across all 32
 screens, held by 115 regression tests. `ACCESSIBILITY.md` records what was
 measured, what changed, and what is still untested.
 
@@ -146,6 +146,33 @@ to the database.
 
 ---
 
+## Console sign-in (production mode)
+
+The console opens on a **sign-in screen**; there is no anonymous path into it.
+Sign-in, Create New User, Forgot Password and TOTP 2FA all run against the API
+(`/v1/auth/*`): scrypt PHC password hashes, sha256-hashed session tokens,
+generic 401s that never disclose which factor failed, 5-attempt lockout, and
+single-use, short-lived reset/2FA challenges.
+
+For a production-shaped database — one tenant ("Default Company"), one
+Super Admin principal named `shubam`, no demo data:
+
+```bash
+npm run production-reset    # wipes all demo tenants/principals/hosts/telemetry
+npm run api
+```
+
+First sign-in is `shubam` / `Citadel#2026`, and the credential is created
+`must_rotate` — the console forces a password change before the session is
+usable. Non-admin users sign in to a restricted console: screens they cannot
+use are hidden from the navigation instead of merely greyed out.
+
+`Create New User` creates a *request*, not an account: the principal is
+created disabled and an existing administrator activates and roles it.
+Self-service access to a security console would be a contradiction.
+
+---
+
 ## AI threat engine
 
 Three detectors, one fused verdict:
@@ -199,10 +226,15 @@ GET    /v1/licenses/optimise                            seat right-sizing
 GET    /v1/msp/cross-tenant-threats                     campaign correlation
 GET    /v1/audit/verify                                 hash-chain integrity proof
 POST   /v1/agent/enroll | /heartbeat | /jobs | /telemetry
+POST   /v1/auth/login | /login/2fa | /register | /password/forgot | /password/reset
+POST   /v1/agent/scan                                   queue a quick | full | custom scan
+GET    /v1/agent/reports                                scan results per host
+POST   /v1/agent/uninstall                              critical — 202 + four-eyes approval
 ```
 
-Auth: `Bearer dev:<upn>` in development, Supabase JWT in production, and a service
-token for agents. `X-Tenant-Id` selects the tenant; RLS does the rest.
+Auth: `Bearer dev:<upn>` in development, signed-in console sessions
+(`ctdl_sess_*`) and Supabase JWTs in production, and a service token for
+agents. `X-Tenant-Id` selects the tenant; RLS does the rest.
 
 ---
 
@@ -223,7 +255,10 @@ token for agents. `X-Tenant-Id` selects the tenant; RLS does the rest.
 | Suite | Tests | Proves |
 |---|---:|---|
 | `db.test.mjs` | 88 | role resolution, precedence & locking, OS scoping, deny-wins, self-approval constraint, hash chain + append-only triggers, 24 planner combos, IP CIDR matching, fusion maths, licence gating, RLS isolation, config history |
-| `api.test.mjs` | 128 | auth, permission gate + denial auditing, four-eyes interception, provisioning on all 3 OSes, agent contract, threat endpoints, licensing, MSP, session brokering (licence → geo → risk), audit self-auditing, tenant isolation over HTTP |
+| `api.test.mjs` | 135 | auth, permission gate + denial auditing, four-eyes interception, provisioning on all 3 OSes, agent contract, threat endpoints, licensing, MSP, session brokering (licence → geo → risk), audit self-auditing, tenant isolation over HTTP |
+| `auth-local.test.mjs` | 51 | sign-in, generic 401s, lockout, TOTP 2FA, registration-as-request, reset flow, forced rotation (the production anchor `shubam`/`Citadel#2026` is tested against a real DB) |
+| `agent-jobs.test.mjs` | 39 | scan/reports/uninstall job lifecycle, four-eyes queue for uninstall, single-use approvals, self-approval blocked, host-offline handling, tenant isolation |
+| `console-gate.test.mjs` | 102 | the sign-in gate fails closed, restricted navigation for non-admins, agent console surface, production-clean seeded state |
 | `agent.test.mjs` | 32 | real platform detection, all 3 platform modules, real shell execution, dry-run safety, full enrol → poll → execute → report cycle against a live API |
 
 Run `npm test`.

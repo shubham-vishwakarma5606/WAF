@@ -10,7 +10,9 @@
  */
 import fs from 'node:fs';
 import { routeCatalogue } from './introspect.mjs';
-import { ROOT } from './lib.mjs';
+import { ROOT, REPO } from './lib.mjs';
+
+const MIGRATIONS = `${REPO}/supabase/migrations`;
 
 export async function driftCheck({ throwOnFail = false } = {}) {
   const problems = [];
@@ -40,9 +42,9 @@ export async function driftCheck({ throwOnFail = false } = {}) {
   }
 
   // ── 2. every permission a route checks actually exists in a migration
-  const sql = fs.readdirSync('/home/user/citadel/supabase/migrations')
+  const sql = fs.readdirSync(MIGRATIONS)
     .filter(f => f.endsWith('.sql'))
-    .map(f => fs.readFileSync(`/home/user/citadel/supabase/migrations/${f}`, 'utf8'))
+    .map(f => fs.readFileSync(`${MIGRATIONS}/${f}`, 'utf8'))
     .join('\n');
 
   const referenced = new Set(rows.flatMap(r => r.permissions));

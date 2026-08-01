@@ -13,8 +13,9 @@
 import fs from 'node:fs';
 import { MODULES } from './modules.mjs';
 import { routeCatalogue } from './introspect.mjs';
+import { REPO } from './lib.mjs';
 
-const CITADEL = '/home/user/citadel';
+const CITADEL = REPO;
 
 /** Every module code prefix maps onto the path segments its routes live under. */
 const AREAS = {

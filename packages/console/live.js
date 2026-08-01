@@ -21,20 +21,26 @@
      bundle points at whichever API the site was built for. Hardcoding
      127.0.0.1 would have made every deployed console arrive broken.
 
-     The default token is deliberately dropped when an API base is configured:
-     shipping `dev:ravi.menon@acme.co.in` to a production console would have it
-     announce a fake identity to a server that will rightly refuse it, and the
-     resulting 401s look like a broken deployment rather than a missing login. */
+     The default token is gone entirely: the portal ships with no implied
+     identity. Consoles authenticate through the login card (which writes
+     citadel.token on success); tests and local tooling set a dev: token
+     deliberately. Because login can complete AFTER this file loads, the
+     token is re-read from localStorage at connect time, not captured once. */
   const ENV = (typeof window !== 'undefined' && window.CITADEL_ENV) || {};
-  const deployed = Boolean(ENV.api);
 
   const CFG = {
     api: localStorage.getItem('citadel.api') || ENV.api || 'http://127.0.0.1:8787',
-    token: localStorage.getItem('citadel.token')
-        || (deployed ? '' : 'dev:ravi.menon@acme.co.in'),
+    token: localStorage.getItem('citadel.token') || ENV.token || '',
     tenant: localStorage.getItem('citadel.tenant') || ENV.tenant || '',
     pollMs: Number(ENV.pollMs) || 10000
   };
+
+  /* Login completes after load: pick up whatever the gate wrote. */
+  function reReadCredentials() {
+    CFG.api = localStorage.getItem('citadel.api') || ENV.api || CFG.api;
+    CFG.token = localStorage.getItem('citadel.token') || ENV.token || CFG.token;
+    CFG.tenant = localStorage.getItem('citadel.tenant') || ENV.tenant || CFG.tenant;
+  }
 
   let online = false;
   let timer = null;
@@ -65,6 +71,7 @@
   /* ───────────────────────────────────────────────────────── connection ── */
 
   async function connect() {
+    reReadCredentials();
     try {
       const h = await fetch(CFG.api + '/health').then(r => r.json());
       if (h.status !== 'ok') throw new Error('unhealthy');
@@ -84,6 +91,25 @@
       const me = await api('/v1/me/permissions');
       online = true;
       banner(true, `${h.engine} · ${me.permissions.filter(p => p.granted).length} permissions`);
+
+      /* The header identity comes from the login card when there is one; a
+         raw dev:/service token never passed through login, so teach the
+         header who the API says is calling. Never clobber the 2FA/rotation
+         facts a real login already learned. */
+      try {
+        const auth = window.CitadelAuth;
+        if (auth) {
+          const prev = auth.who() || {};
+          auth.setIdentity({
+            ...prev,
+            upn: me.upn || prev.upn,
+            display_name: me.display_name || prev.display_name,
+            roles: me.roles || prev.roles || [],
+            is_admin: Boolean(me.is_admin ?? prev.is_admin),
+            auth_kind: prev.auth_kind || (me.service_role ? 'service' : 'dev')
+          });
+        }
+      } catch { /* identity paint is best-effort */ }
       return true;
     } catch (e) {
       online = false;
@@ -269,12 +295,36 @@
     }));
   }
 
+  /* Agent Jobs: the scan/report/uninstall queue this console dispatches. */
+  async function loadAgentJobs(ST) {
+    const r = await api('/v1/agent/jobs/queue?limit=50');
+    ST.agentJobs = (r.data || []).map(j => ({
+      id: j.id, kind: j.kind, hostname: j.hostname, state: j.state,
+      payload: j.payload || {}, approval_id: j.approval_id || null,
+      requested_by_name: j.requested_by_name || '—',
+      created_at: j.created_at, finished_at: j.finished_at || null,
+      attempts: j.attempts ?? 0
+    }));
+    ST.agentJobsByState = r.by_state || {};
+  }
+
+  /* Agent Reports: what the scans and inventories uploaded. */
+  async function loadAgentReports(ST) {
+    const r = await api('/v1/agent/reports?limit=50');
+    ST.agentReports = (r.data || []).map(x => ({
+      id: x.id, hostname: x.hostname, kind: x.kind, engine: x.engine,
+      status: x.status, summary: x.summary, findings: x.findings ?? 0,
+      job_id: x.job_id, created_at: x.created_at
+    }));
+  }
+
   async function refresh(ST, render) {
     if (!online) return;
     const jobs = [
       ['sessions', loadSessions], ['hosts', loadHosts], ['lusers', loadLocalUsers],
       ['threats', loadThreats], ['licenses', loadLicenses], ['tenants', loadTenants],
-      ['approvals', loadApprovals], ['audit', loadAudit]
+      ['approvals', loadApprovals], ['audit', loadAudit],
+      ['agentJobs', loadAgentJobs], ['agentReports', loadAgentReports]
     ];
     const failed = [];
     await Promise.all(jobs.map(async ([name, fn]) => {
@@ -406,11 +456,60 @@
       const r = await api('/v1/threat/blocklist');
       toast('Blocklist synced', `${r.data.length} entries`, 'ok');
     });
+
+    /* ── agent operations against the live queue ── */
+
+    wrap('agentScan', async el => {
+      const ask = window.CitadelScreens?.ask;
+      const hostname = el.dataset.host;
+      const kind = await ask.text('Scan kind', { title: 'Scan host — ' + hostname,
+        ok: 'Queue scan', options: ['quick', 'full', 'custom'], value: 'quick',
+        help: 'Queued, not executed yet: the agent picks the job up on its next poll.' });
+      if (!kind) return;
+      let path;
+      if (kind === 'custom') {
+        path = await ask.text('Path to scan', { title: 'Custom scan', ok: 'Queue scan',
+          required: true, placeholder: 'C:\\Users\\Public\\Downloads' });
+        if (!path) return;
+      }
+      await api('/v1/agent/scan', { method: 'POST', body: { hostname, kind, path } });
+      toast('Scan queued', `${hostname} · ${kind} · agent picks it up on next poll`, 'ok');
+      await refresh(ST, render);
+    });
+
+    wrap('refreshAgentJobs', async () => {
+      await Promise.all([loadAgentJobs(ST), loadAgentReports(ST)]);
+      render();
+    });
+
+    wrap('agentUninstall', async el => {
+      const ask = window.CitadelScreens?.ask;
+      const hostname = el.dataset.host;
+      const why = await ask.text(
+        'Justification (required — this is a four-eyes action)',
+        { title: 'Remote uninstall — ' + hostname, ok: 'Request approval',
+          danger: true, required: true,
+          help: 'agent.uninstall is critical. Nothing is dispatched until a different '
+              + 'administrator approves, then the requester re-issues with approval_id.' });
+      if (!why) return;
+      const r = await api('/v1/agent/uninstall', { method: 'POST',
+        body: { hostname, justification: why } });
+      if (r.queued === 'approval') {
+        toast('Approval queued', 'A second administrator must approve before the job exists', 'warn');
+      } else {
+        toast('Uninstall dispatched', r.id ? `job ${r.id.slice(0, 8)}…` : hostname, 'err');
+      }
+      await refresh(ST, render);
+    });
   }
 
   /* ─────────────────────────────────────────────────────────── bootstrap ── */
 
+  let started = false;
+
   async function boot() {
+    if (started) return;
+    started = true;
     // The portal exposes ST/render/A on window only if we ask it to; grab via
     // the module scope it created. It assigns them as top-level consts inside an
     // IIFE-free script, so they are on window in non-module scripts.
@@ -419,6 +518,7 @@
 
     if (!ST || !render || !A) {
       console.warn('[live] portal globals not found; staying in prototype mode');
+      started = false;
       banner(false, 'prototype globals unavailable');
       return;
     }
@@ -437,9 +537,17 @@
     });
   }
 
+  /* Boot with the animation: citadel:ready fires the moment the sequence (or
+     its skip) completes. A timer covers the path where the gate opened the
+     console without playing the animation, and a second, longer timer covers
+     a login that lingered — credentials are re-read at connect time, so
+     connecting after a slow sign-in still works. */
+  const kick = () => setTimeout(boot, 400);
+  document.addEventListener('citadel:ready', kick, { once: true });
   if (document.readyState === 'loading')
-    document.addEventListener('DOMContentLoaded', () => setTimeout(boot, 6200));
-  else setTimeout(boot, 6200);   // after the boot animation completes
+    document.addEventListener('DOMContentLoaded', () => setTimeout(boot, 2600));
+  else setTimeout(boot, 2600);
+  setTimeout(boot, 9000);
 
-  window.CitadelLive = { api, refresh, connect, config: CFG };
+  window.CitadelLive = { api, refresh, connect, config: CFG, reReadCredentials };
 })();

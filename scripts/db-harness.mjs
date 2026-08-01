@@ -8,7 +8,7 @@ import path from 'node:path';
 export async function freshDb({quiet=false}={}) {
   const db = new PGlite({ extensions: { pgcrypto, citext, btree_gist } });
   await db.waitReady;
-  const dir = '/home/user/citadel/supabase/migrations';
+  const dir = new URL('../supabase/migrations/', import.meta.url).pathname;
   const files = fs.readdirSync(dir).filter(f=>f.endsWith('.sql')).sort();
   for (const f of files) {
     const sql = fs.readFileSync(path.join(dir,f),'utf8');
