@@ -9,8 +9,11 @@
  * server-side planner absorb every difference.
  */
 import os from 'node:os';
-import { platform, detectPlatform, execStep } from './platform/index.mjs';
+import { platform, detectPlatform, execStep, uninstallPlan } from './platform/index.mjs';
 import { TelemetryCollector } from './collectors/telemetry.mjs';
+import { ModuleState } from './module-state.mjs';
+import { runCli, defaultStateFile, AGENT_MODULE_CATALOGUE } from './cli.mjs';
+import { startPanel } from './panel.mjs';
 
 const API      = process.env.CITADEL_API   || 'http://127.0.0.1:8787';
 const TOKEN    = process.env.CITADEL_TOKEN || 'dev-service-token';
@@ -99,6 +102,122 @@ export async function pollJobs() {
   return jobs.length;
 }
 
+/* ─────────────────────── Bitdefender-style operations ─────────────────────
+ * The console queues scan / fetch_reports / uninstall work in agent_job; this
+ * is the fulfilment side. Every kind reports back through /v1/agent/tasks.
+ */
+
+/**
+ * On-demand scan. Reuses the local posture checks as the sweep engine: the
+ * output of every check is examined for the signatures the platform module
+ * knows about, and the run is uploaded as an agent_report — exactly what the
+ * console's "Fetch Reports" view renders.
+ */
+async function runScanTask(job, { dryRun = DRY_RUN } = {}) {
+  const kind = job.payload?.scan_kind ?? 'quick';
+  const started = Date.now();
+  await api(`/v1/agent/tasks/${job.id}/start`, { method: 'POST', body: {} });
+
+  const checks = (await securityScan({ dryRun }))
+    .filter(c => kind === 'full' || kind === 'custom' || c.id !== 'inventory');
+  const findings = checks
+    .filter(c => /mimikatz|ransom|reverse shell|unsigned|tamper/i
+      .test(String(c.result ?? '')))
+    .map(c => ({ check: c.id, name: c.name, severity: 'high',
+                 evidence: String(c.result).slice(0, 400) }));
+
+  const report = {
+    kind: kind === 'full' ? 'full_scan' : kind === 'custom' ? 'custom_scan' : 'quick_scan',
+    engine: platform().family === 'windows' ? 'citadel-av 1.0' : 'citadel-clam bridge 1.0',
+    status: findings.length ? 'threats_found' : 'clean',
+    summary: { scan_kind: kind, path: job.payload?.path ?? null,
+               checks_run: checks.length, threats: findings.length,
+               elapsed_s: Math.round((Date.now() - started) / 1000),
+               dry_run: dryRun },
+    findings
+  };
+  await api(`/v1/agent/tasks/${job.id}/result`, {
+    method: 'POST',
+    body: { success: true, result: { checks: checks.length, dry_run: dryRun }, report }
+  });
+  return findings.length;
+}
+
+/** Upload the reports this host already produced — the console asked. */
+async function runFetchReportsTask(job) {
+  await api(`/v1/agent/tasks/${job.id}/start`, { method: 'POST', body: {} });
+  const posture = await securityScan({ dryRun: true });
+  await api(`/v1/agent/tasks/${job.id}/result`, {
+    method: 'POST',
+    body: { success: true, result: { checks: posture.length },
+      report: { kind: 'inventory', engine: 'citadel-agent', status: 'clean',
+        summary: { checks_collectible: posture.length, requested_by: 'console' },
+        findings: [] } }
+  });
+}
+
+/**
+ * Remote uninstall. The agent MUST NOT destroy itself because a network
+ * message said so (an attacker who replays the queue wins otherwise), so the
+ * destructive half requires CITADEL_AGENT_ALLOW_UNINSTALL=1 to be set out of
+ * band on the host. Without it the job completes as a reported dry run, and
+ * the audit trail still shows the console operated exactly as designed.
+ */
+async function runUninstallTask(job) {
+  await api(`/v1/agent/tasks/${job.id}/start`, { method: 'POST', body: {} });
+  const allowed = process.env.CITADEL_AGENT_ALLOW_UNINSTALL === '1';
+  if (!allowed) {
+    await api(`/v1/agent/tasks/${job.id}/result`, {
+      method: 'POST',
+      body: { success: true,
+        result: { dry_run: true,
+          note: 'uninstall simulated; set CITADEL_AGENT_ALLOW_UNINSTALL=1 on the host to arm it' },
+        report: { kind: 'uninstall', engine: 'citadel-agent', status: 'partial',
+          summary: { dry_run: true, armed: false,
+                     approval_id: job.approval_id ?? null },
+          findings: [] } }
+    });
+    return false;
+  }
+  const p = platform();
+  let failed = null;
+  for (const cmd of uninstallPlan(p.family)) {
+    const r = await execStep(cmd, { dryRun: false, family: p.family });
+    if (r.ok === false) { failed = r.error; break; }
+  }
+  if (job.payload?.wipe_logs && !failed)
+    await execStep('rm -rf /var/lib/citadel/logs', { dryRun: false, family: p.family });
+  if (failed) {
+    await api(`/v1/agent/tasks/${job.id}/result`, {
+      method: 'POST', body: { success: false, error: failed } });
+    return false;
+  }
+  await api(`/v1/agent/tasks/${job.id}/result`, {
+    method: 'POST',
+    body: { success: true, result: { removed: true },
+      report: { kind: 'uninstall', engine: 'citadel-agent', status: 'clean',
+        summary: { removed: true, wipe_logs: job.payload?.wipe_logs === true },
+        findings: [] } }
+  });
+  log('uninstall task completed — agent service stops now');
+  return true;
+}
+
+export async function pollTasks() {
+  const { jobs } = await api(`/v1/agent/tasks?hostname=${encodeURIComponent(HOSTNAME)}`);
+  let stopAfter = false;
+  for (const j of jobs) {
+    try {
+      if (j.kind === 'scan') await runScanTask(j);
+      else if (j.kind === 'fetch_reports') await runFetchReportsTask(j);
+      else if (j.kind === 'uninstall') stopAfter = await runUninstallTask(j);
+    } catch (e) {
+      log(`task ${j.id} (${j.kind}) failed:`, e.message);
+    }
+  }
+  return { tasks: jobs.length, stopAfter };
+}
+
 /** Local security posture scan — feeds the signature engine. */
 export async function securityScan({ dryRun = DRY_RUN } = {}) {
   const p = platform();
@@ -161,24 +280,59 @@ export async function sendTelemetry() {
 export async function main() {
   const p = platform();
   log(`starting on ${p.family} — API ${API}${DRY_RUN ? ' [DRY RUN]' : ''}`);
-  await enroll();
+  const mstate = new ModuleState(defaultStateFile());
+  const host = await enroll();
+
+  /* The BEST-style local panel: GUI for this machine's modules, loopback
+     only, greying out whatever server policy has locked. Off by default —
+     a server image shouldn't grow a listener nobody asked for; and the CLI
+     covers everything it does. */
+  if (process.env.CITADEL_PANEL === '1')
+    await startPanel({ state: mstate, catalogue: AGENT_MODULE_CATALOGUE,
+      sync: async (r) => {
+        for (const key of r.changed) {
+          await api(`/v1/agent/hosts/${host.id}/modules`, { method: 'POST',
+            body: { module: key, state: r.state ?? 'enabled' } });
+        }
+      } });
+  log('modules: ' + mstate.snapshot(AGENT_MODULE_CATALOGUE)
+    .map(m => `${m.key}=${m.state}${m.locked ? '🔒' : ''}`).join(' '));
+
+  let timer = null;
+  const stop = () => { clearInterval(timer); log('shutting down'); process.exit(0); };
 
   const tick = async () => {
     try {
       await heartbeat();
       const n = await pollJobs();
       if (n) log(`processed ${n} job(s)`);
-      await sendTelemetry();
-      const t = await sendEdrTelemetry();
-      if (t.accepted) log(`telemetry: ${t.accepted} event(s)` +
-        (t.detections ? `, ${t.detections} detection(s) raised` : ''));
+      const t0 = await pollTasks();
+      if (t0.tasks) log(`processed ${t0.tasks} agent task(s)`);
+      if (t0.stopAfter) return stop();   // armed uninstall: leave cleanly
+      /* module states gate what this host does. The server is authoritative
+         (it will refuse to queue a scan against a disabled engine), so the
+         local check is there to stop us doing work the console would log
+         as refused anyway — and to keep "disable everything" honest when
+         the API is unreachable. */
+      if (mstate.isEnabled('edr-telemetry')) {
+        await sendTelemetry();
+        const t = await sendEdrTelemetry();
+        if (t.accepted) log(`telemetry: ${t.accepted} event(s)` +
+          (t.detections ? `, ${t.detections} detection(s) raised` : ''));
+      } else log('edr-telemetry disabled on this host — collector idle');
     } catch (e) { log('cycle error:', e.message); }
   };
 
   await tick();
-  const timer = setInterval(tick, INTERVAL);
-  const stop = () => { clearInterval(timer); log('shutting down'); process.exit(0); };
+  timer = setInterval(tick, INTERVAL);
   process.on('SIGINT', stop); process.on('SIGTERM', stop);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main();
+/* citadel-agent status|modules …  → local CLI (no daemon needed)
+   citadel-agent                     → the service loop */
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const argv = process.argv.slice(2);
+  if (['status', 'modules'].includes(argv[0])) {
+    runCli(argv).then(r => process.exit(r.ok === false ? 2 : 0));
+  } else main();
+}

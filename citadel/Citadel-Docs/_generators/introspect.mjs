@@ -13,8 +13,9 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { REPO } from './lib.mjs';
 
-const API = '/home/user/citadel/packages/api/src';
+const API = `${REPO}/packages/api/src`;
 const ROUTES_DIR = `${API}/routes`;
 
 /** The live route table, straight from the server. */

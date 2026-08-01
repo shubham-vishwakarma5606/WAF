@@ -23,6 +23,7 @@ import { registerLicense }    from './routes/license.mjs';
 import { registerMsp }        from './routes/msp.mjs';
 import { registerAudit }      from './routes/audit.mjs';
 import { registerAgent }      from './routes/agent.mjs';
+import { registerAuth }       from './routes/auth.mjs';
 import { registerEndpoint }   from './routes/endpoint.mjs';
 import { registerAntivirus }  from './routes/antivirus.mjs';
 import { registerDashboard }  from './routes/dashboard.mjs';
@@ -158,6 +159,30 @@ async function resolveContext(req) {
              displayName: 'service' };
   }
 
+  // Console session bears — issued by POST /v1/auth/login, stored as sha256
+  // only. These are real credentials verified against the database on every
+  // request, so they are honoured in every environment (unlike dev: tokens).
+  if (token.startsWith('ctdl_sess_')) {
+    const hash = crypto.createHash('sha256').update(token).digest('hex');
+    const rows = await raw(
+      `select p.id, p.tenant_id, p.display_name, p.upn, p.enabled,
+              s.expires_at, s.revoked_at
+         from citadel.auth_session s
+         join citadel.principal p on p.id = s.principal_id
+        where s.token_hash = $1`, [hash]);
+    const s = rows[0];
+    // Same reason for every refusal: which check failed is information an
+    // attacker should not get and the audit trail already has.
+    if (!s || s.revoked_at || new Date(s.expires_at) < new Date() || !s.enabled)
+      throw new HttpError(401, 'unauthorized', 'session is invalid, expired or revoked');
+    return {
+      serviceRole: false,
+      tenantId: tenantHeader || s.tenant_id,
+      principalId: s.id, displayName: s.display_name, upn: s.upn,
+      authKind: 'session'
+    };
+  }
+
   const cfg = jwtConfig();
 
   // Real auth: a Supabase JWT.
@@ -290,6 +315,18 @@ function send(res, status, body, headers = {}) {
   res.end(payload);
 }
 
+/** Non-JSON payload (installer scripts and the like): the handler returns
+    `{ __raw, filename, content_type, __status? }` and owns the bytes; the
+    shell owns the headers that make it a download. */
+function sendRaw(res, { __raw, filename, content_type, __status = 200 }) {
+  res.writeHead(__status, {
+    'content-type': content_type ?? 'application/octet-stream',
+    ...(filename ? { 'content-disposition': `attachment; filename="${filename}"` } : {}),
+    'x-citadel-api': 'v1'
+  });
+  res.end(__raw);
+}
+
 function problem(res, status, title, detail) {
   res.writeHead(status, { 'content-type': 'application/problem+json' });
   res.end(JSON.stringify({ type: `https://citadel.dev/errors/${title}`, title, status, detail }, null, 2));
@@ -317,7 +354,8 @@ registerThreat({ route, requirePerm, requireApprovalIfCritical, HttpError });
 registerLicense({ route, requirePerm, HttpError });
 registerMsp({ route, requirePerm, requireApprovalIfCritical, HttpError });
 registerAudit({ route, requirePerm, HttpError });
-registerAgent({ route, HttpError });
+registerAuth({ route, requirePerm, HttpError });
+registerAgent({ route, requirePerm, requireApprovalIfCritical, HttpError, resolveContext });
 registerEndpoint({ route, requirePerm, requireApprovalIfCritical, HttpError });
 registerAntivirus({ route, requirePerm, requireApprovalIfCritical, HttpError });
 registerDashboard({ route, requirePerm, HttpError });
@@ -439,7 +477,8 @@ function applyCors(req, res) {
   res.setHeader('access-control-allow-methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
   res.setHeader('access-control-allow-headers',
     'authorization,content-type,x-tenant-id,idempotency-key,x-citadel-signature');
-  res.setHeader('access-control-expose-headers', 'x-citadel-api');
+  // downloads need the filename visible to browser fetch()
+  res.setHeader('access-control-expose-headers', 'x-citadel-api, content-disposition');
   res.setHeader('access-control-max-age', '600');
 }
 
@@ -464,6 +503,7 @@ export function createServer() {
 
       if (match.public) {
         const out = await match.handler({ params, query, body, req });
+        if (out && out.__raw !== undefined) return sendRaw(res, out);
         if (out && out.__status) { const { __status, ...rest } = out; return send(res, __status, rest); }
         return send(res, 200, out);
       }
@@ -475,6 +515,7 @@ export function createServer() {
         match.handler({ q, ctx, params, query, body, req, source: sourceOf(req) }));
 
       await flushDurable(withTenant);
+      if (out && out.__raw !== undefined) return sendRaw(res, out);
       if (out && out.__status) { const { __status, ...rest } = out; return send(res, __status, rest); }
       return send(res, req.method === 'POST' ? 201 : 200, out ?? null);
 

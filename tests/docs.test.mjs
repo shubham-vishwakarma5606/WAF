@@ -11,9 +11,17 @@
  * fails. That is what this file is.
  */
 import fs from 'node:fs';
+import path from 'node:path';
 import { listRoutes } from '../packages/api/src/server.mjs';
 
-const DOCS = '/home/user/Citadel-Docs';
+// The documentation tree is vendored inside this repository at
+// citadel/Citadel-Docs. Resolve relative to this file so the test runs from
+// any checkout path; fall back to the historical side-by-side checkout.
+const REPO = path.resolve(import.meta.dirname, '..');
+const DOCS = fs.existsSync(path.join(REPO, 'citadel/Citadel-Docs'))
+  ? path.join(REPO, 'citadel/Citadel-Docs')
+  : '/home/user/Citadel-Docs';
+const MIGRATIONS = path.join(REPO, 'supabase/migrations');
 
 let pass = 0, fail = 0; const out = [];
 const check = (n, c, d = '') => c ? (pass++, out.push(` ✓ ${n}`))
@@ -154,9 +162,9 @@ section('The drift check itself works');
   check('it inspects every operation', r.operations >= 290, String(r.operations));
 
   // every permission a route checks must exist, or the check can only deny
-  const sql = fs.readdirSync('/home/user/citadel/supabase/migrations')
+  const sql = fs.readdirSync(MIGRATIONS)
     .filter(x => x.endsWith('.sql'))
-    .map(x => fs.readFileSync(`/home/user/citadel/supabase/migrations/${x}`, 'utf8'))
+    .map(x => fs.readFileSync(path.join(MIGRATIONS, x), 'utf8'))
     .join('\n');
   const { routeCatalogue } = await import(`${DOCS}/_generators/introspect.mjs`);
   const rows = await routeCatalogue();

@@ -14,12 +14,16 @@
   const S = window.CitadelScreens;
   if (!S) { console.warn('[mount] screens.js not loaded'); return; }
 
+  let mounted = false;
+
   const boot = () => {
+    if (mounted) return;
     const { P, A, TITLES, render, go, toast, closeModal, drawer } = window;
     if (!P || !A || !TITLES) {
       console.warn('[mount] portal globals unavailable; screens not mounted');
       return;
     }
+    mounted = true;
 
     const live = window.CitadelLive;
     const ui = S.ui;
@@ -167,8 +171,12 @@
       S.all().map(s => s.id).join(', '));
   };
 
-  // after the boot animation and after live.js has connected
+  /* Mount right after the boot sequence signals completion (citadel:ready),
+     with a timer as the fallback for sessions that skipped the animation.
+     Mounting does not depend on the live connection — screens that need the
+     API show their error panel until it arrives. */
+  document.addEventListener('citadel:ready', () => setTimeout(boot, 300), { once: true });
   if (document.readyState === 'loading')
-    document.addEventListener('DOMContentLoaded', () => setTimeout(boot, 6400));
-  else setTimeout(boot, 6400);
+    document.addEventListener('DOMContentLoaded', () => setTimeout(boot, 2800));
+  else setTimeout(boot, 2800);
 })();

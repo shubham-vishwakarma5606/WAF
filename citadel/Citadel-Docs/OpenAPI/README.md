@@ -25,7 +25,7 @@ classification: Internal
 
 | File | Format | Contents |
 | --- | --- | --- |
-| `citadel-v1.json` | OpenAPI 3.1 | 285 paths, 318 operations, 8 schemas |
+| `citadel-v1.json` | OpenAPI 3.1 | 317 paths, 351 operations, 8 schemas |
 
 ## Validation
 

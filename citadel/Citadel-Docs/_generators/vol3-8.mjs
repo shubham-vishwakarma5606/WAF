@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import { MODULES, PILLARS, permissionCatalogue, eventCatalogue, apiCatalogue, counts } from './modules.mjs';
-import { write, doc, table, bullets, numbered } from './lib.mjs';
+import { write, doc, table, bullets, numbered, REPO } from './lib.mjs';
 
-const CODE = '/home/user/citadel';
+const CODE = REPO;
 const read = (p) => { try { return fs.readFileSync(`${CODE}/${p}`, 'utf8'); } catch { return ''; } };
 
 /* Extract real schema facts from the migrations we actually built. */

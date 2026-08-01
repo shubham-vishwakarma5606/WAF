@@ -56,6 +56,19 @@ await initDb({ pglite });
 const api = await start(API_PORT, { pglite });
 const tenant = (await raw(`select id from citadel.tenant where slug='acme-india'`))[0].id;
 
+/* The unrestricted-nav sections now need a genuine Super Admin: the sidebar
+   hides admin screens from operators who lack their permission, so "a fully
+   permissioned user" can no longer be Ravi (Security Officer — deliberately
+   missing tenant.manage). This persona holds the role that sees everything. */
+await raw(`insert into citadel.principal (tenant_id, kind, upn, display_name, attributes)
+           values ('${tenant}','user','console.admin@acme.co.in','Console Admin','{}')`);
+await raw(`insert into citadel.admin_role_assignment (role_id, principal_id, scope_kind)
+           select (select id from citadel.admin_role
+                    where tenant_id='${tenant}' and name='Super Admin'),
+                  (select id from citadel.principal
+                    where tenant_id='${tenant}' and upn='console.admin@acme.co.in'),
+                  'tenant'`);
+
 const web = spawn('node', ['scripts/serve-console.mjs'],
   { env: { ...process.env, PORT: String(WEB_PORT) }, stdio: 'ignore' });
 await new Promise(r => setTimeout(r, 1200));
@@ -72,7 +85,7 @@ page.on('pageerror', e => pageErrors.push(e.message));
 // point the console at our API and pre-set the tenant, then skip the boot
 await page.addInitScript(({ apiPort, tenantId }) => {
   localStorage.setItem('citadel.api', `http://127.0.0.1:${apiPort}`);
-  localStorage.setItem('citadel.token', 'dev:ravi.menon@acme.co.in');
+  localStorage.setItem('citadel.token', 'dev:console.admin@acme.co.in');
   localStorage.setItem('citadel.tenant', tenantId);
 }, { apiPort: API_PORT, tenantId: tenant });
 
@@ -93,7 +106,7 @@ section('The console loads in a real browser');
     { waitUntil: 'networkidle' });
   check('index.html serves 200', resp.status() === 200, String(resp.status()));
 
-  // boot animation is 6.2s on a cold session
+  // boot animation is ~2s on a cold session
   await page.waitForSelector('#app.on', { timeout: 20000 }).catch(() => {});
   const appVisible = await page.locator('#app.on').count();
   check('the app becomes visible after boot', appVisible === 1);
@@ -287,7 +300,7 @@ section('Boot plays once per session');
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#app.on', { timeout: 15000 }).catch(() => {});
   const elapsed = Date.now() - t0;
-  check('a reload in the same session skips the 6.2s boot', elapsed < 5000,
+  check('a reload in the same session skips the ~2s boot', elapsed < 5000,
     `${elapsed}ms`);
 
   const flag = await page.evaluate(() => sessionStorage.getItem('citadel.booted'));
@@ -298,7 +311,7 @@ section('Boot plays once per session');
   const p2 = await ctx2.newPage();
   await p2.addInitScript(({ apiPort, tenantId }) => {
     localStorage.setItem('citadel.api', `http://127.0.0.1:${apiPort}`);
-    localStorage.setItem('citadel.token', 'dev:ravi.menon@acme.co.in');
+    localStorage.setItem('citadel.token', 'dev:console.admin@acme.co.in');
     localStorage.setItem('citadel.tenant', tenantId);
   }, { apiPort: API_PORT, tenantId: tenant });
   await p2.goto(`http://127.0.0.1:${WEB_PORT}/index.html`);
@@ -442,7 +455,106 @@ section('Permission gating shows through to the DOM');
   check('and explains what is missing instead',
     /permission|access/i.test(toast), toast.slice(0, 80) || '(no toast)');
 
+  /* Restricted navigation: the sixteen inline admin screens carry data-perm,
+     and for a non-admin operator the ones they cannot use leave the sidebar
+     entirely. "Hidden from the menu" is a stronger claim than "locks when
+     clicked" and only the Super Admin escapes it. */
+  const hiddenInline = await p3.evaluate(() =>
+    [...document.querySelectorAll('.nav[data-perm]')]
+      .filter(n => n.style.display === 'none').map(n => n.dataset.p));
+  check('admin screens the role cannot use are hidden from the sidebar',
+    hiddenInline.length >= 10, JSON.stringify(hiddenInline));
+  check('the Command Center stays available to everyone',
+    !hiddenInline.includes('dash'));
+  check('hidden entries leave the tab order (aria-hidden set)',
+    await p3.evaluate(() =>
+      [...document.querySelectorAll('.nav[data-perm]')]
+        .filter(n => n.style.display === 'none')
+        .every(n => n.getAttribute('aria-hidden') === 'true')));
+
   await ctx3.close();
+}
+
+section('The login gate keeps the console closed until sign-in');
+{
+  /* A fresh context with no token must see the login card, not the console.
+     Then sign in with the seeded Super Admin: the default credential is
+     must_rotate, so the console demands a new password before routine use —
+     the whole flow is exercised, not spotted. */
+  const ctx4 = await browser.newContext();
+  const p4 = await ctx4.newPage();
+  await p4.addInitScript(({ apiPort }) => {
+    localStorage.setItem('citadel.api', `http://127.0.0.1:${apiPort}`);
+    // deliberately no citadel.token and no citadel.tenant
+  }, { apiPort: API_PORT });
+
+  await p4.goto(`http://127.0.0.1:${WEB_PORT}/index.html`,
+    { waitUntil: 'networkidle' });
+  await p4.waitForTimeout(600);
+
+  check('without a session, the login card is shown',
+    await p4.locator('#login.on').count() === 1);
+  check('and the console behind it stays closed',
+    await p4.locator('#app.on').count() === 0);
+  check('the sign-in pane offers forgot-password and create-user',
+    await p4.locator('[data-lgo="forgot"]').count() === 1
+    && await p4.locator('[data-lgo="register"]').count() === 1);
+
+  // wrong password: the generic refusal, no oracle
+  await p4.fill('#liUpn', 'shubam');
+  await p4.fill('#liPw', 'not-the-password');
+  await p4.click('#liGo');
+  await p4.waitForTimeout(1200);
+  const err = await p4.locator('#leSignin').innerText();
+  check('a bad password is refused generically',
+    /invalid username or password/i.test(err), err);
+  check('the console is STILL closed', await p4.locator('#app.on').count() === 0);
+
+  // right password: must_rotate opens the password dialog after entry
+  await p4.fill('#liPw', 'Citadel#2026');
+  await p4.click('#liGo');
+  await p4.waitForSelector('#app.on', { timeout: 20000 }).catch(() => {});
+  check('sign-in opens the console', await p4.locator('#app.on').count() === 1);
+  check('a session bearer was stored', await p4.evaluate(() =>
+    (localStorage.getItem('citadel.token') || '').startsWith('ctdl_sess_')));
+  check('the header shows the signed-in Super Admin', await p4.evaluate(() =>
+    document.getElementById('whoName')?.textContent === 'Shubham'));
+
+  // rotate the password through the forced dialog
+  await p4.waitForSelector('#mdl.on [data-act="modalOk"]', { timeout: 8000 })
+    .catch(() => {});
+  check('must_rotate forces the change-password dialog',
+    await p4.locator('#mdl.on').count() === 1);
+  await p4.fill('#cpOld', 'Citadel#2026');
+  await p4.fill('#cpNew', 'Shubham#Secure9');
+  await p4.fill('#cpNew2', 'Shubham#Secure9');
+  await p4.click('[data-act="modalOk"]');
+  await p4.waitForTimeout(1200);
+  check('rotation closes the dialog', await p4.locator('#mdl.on').count() === 0);
+
+  // a brand-new context signs in with the NEW password — proof it stuck
+  const ctx5 = await browser.newContext();
+  const p5 = await ctx5.newPage();
+  await p5.addInitScript(({ apiPort }) => {
+    localStorage.setItem('citadel.api', `http://127.0.0.1:${apiPort}`);
+  }, { apiPort: API_PORT });
+  await p5.goto(`http://127.0.0.1:${WEB_PORT}/index.html`);
+  await p5.waitForTimeout(600);
+  await p5.fill('#liUpn', 'shubam');
+  await p5.fill('#liPw', 'Shubham#Secure9');
+  await p5.click('#liGo');
+  await p5.waitForSelector('#app.on', { timeout: 20000 }).catch(() => {});
+  check('the rotated password signs in from a cold browser',
+    await p5.locator('#app.on').count() === 1);
+
+  // sign out returns the gate
+  await p5.evaluate(() => window.CitadelAuth.signOut());
+  await p5.waitForTimeout(1500);
+  check('sign-out restores the login gate',
+    await p5.locator('#login.on').count() === 1);
+
+  await ctx4.close();
+  await ctx5.close();
 }
 
 section('No console errors across the whole run');

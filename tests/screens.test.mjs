@@ -287,10 +287,12 @@ section('Device Control resolver explains which rule decided');
 section('Navigation: permissions, search and boot');
 {
   const nav = fs.readFileSync(`${CONSOLE}/navigation.js`, 'utf8');
-  check('navigation disables rather than hides locked screens',
-    /disable and explain\*, not to hide/.test(nav));
-  check('it explains why hiding is wrong',
-    /assumes the platform[\s*]+lacks the feature/.test(nav));
+  check('module screens disable and explain rather than hide',
+    /disabled and explained/.test(nav) && /never hidden/.test(nav));
+  check('it explains why hiding is wrong there',
+    /assumes the[\s*]+platform[\s*]+lacks the feature/.test(nav));
+  check('admin-console screens are hidden from non-admins instead',
+    /data-perm/.test(nav) && /hidden outright/.test(nav));
   check('locked entries are intercepted in the capture phase',
     /true\);\s*\/\/ capture phase/.test(nav));
   check('a failed permission lookup leaves screens enabled, not hidden',
