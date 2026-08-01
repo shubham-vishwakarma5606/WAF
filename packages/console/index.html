@@ -33,7 +33,7 @@ body{background:var(--bg);color:var(--tx);font:13px/1.5 -apple-system,BlinkMacSy
    opener). Leaving #boot visible by default would put it (z 9999) on top of
    #login (z 9000) forever for anyone without a session — a blank dark screen
    with the login card trapped behind it. boot() is the only path that flips
-   display back to ''; the same end() path that hides it sets display:none. */
+   display to 'grid'; the same end() path that hides it sets display:none. */
 #boot.done{opacity:0;pointer-events:none;transition:opacity .6s ease}
 .bstage{position:absolute;inset:0;display:grid;place-items:center}
 #infra{width:min(1100px,96vw);height:min(620px,72vh);transform:scale(2.9) translateY(6%);opacity:0;
@@ -583,7 +583,7 @@ const TERM=[
   ['tlok','[gate] ','gateways healthy · failover armed']
 ];
 function boot(){
-  $('#boot').style.display='';      /* hidden by default; shown only while the animation runs */
+  $('#boot').style.display='grid';      /* hidden by default; shown only while the animation runs */
   buildInfra();
   const P=$('#bprog'), setP=v=>P.style.width=v+'%';
   const T=[];
@@ -623,7 +623,7 @@ function boot(){
   $('#bskip').onclick=skip;document.addEventListener('keydown',e=>{if(!$('#boot').classList.contains('done'))skip()},{once:true});
 }
 function replayBoot(){
-  const b=$('#boot');b.style.display='';b.classList.remove('done');$('#app').classList.remove('on');
+  const b=$('#boot');b.style.display='grid';b.classList.remove('done');$('#app').classList.remove('on');
   $('#gLinks').innerHTML='';$('#gRacks').innerHTML='';$('#gEps').innerHTML='';$('#tout').innerHTML='';
   $('#infra').className='';$('#gCore').className='core';$('#shield').className='shield';
   $('#scan').className='scan';$('#bframe').className='bframe';$('#bterm').className='bterm';
