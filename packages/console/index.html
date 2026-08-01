@@ -647,6 +647,7 @@ const ST={
  audit:[],
  agentJobs:[],
  agentReports:[],
+ principals:[],
  filters:{live:'all',audit:'all'}
 };
 
@@ -1026,12 +1027,34 @@ P.msp=()=>`
 </div>`;
 
 P.users=()=>{
+ /* Directory card: the principals the tenant actually holds, with the two
+    gaps-from-operations closed — activation and role assignment — as real
+    buttons. Rows come from /v1/principals when live; empty means empty. */
+ const dir=(ST.principals||[]).map(p=>`<tr>
+   <td><b>${esc(p.display_name||p.upn)}</b><br><span class="mono dim" style="font-size:10.5px">${esc(p.upn)}</span></td>
+   <td>${(p.roles&&p.roles.length?p.roles:['—']).map(r=>`<span class="pill n" style="margin:1px">${esc(r)}</span>`).join('')}</td>
+   <td><span class="pill ${p.enabled?'g':'r'}">${p.enabled?'active':'disabled'}</span></td>
+   <td><div class="row" style="gap:4px;flex-wrap:nowrap">
+    ${p.enabled?'':'<button class="btn sm" data-act="luActivate" data-id="'+p.id+'" data-upn="'+esc(p.upn)+'">Activate</button>'}
+    ${p.enabled?'<button class="btn sm d" data-act="luDeactivate" data-id="'+p.id+'" data-upn="'+esc(p.upn)+'">Deactivate</button>':''}
+    <button class="btn sm" data-act="luAssignRole" data-id="${p.id}" data-upn="${esc(p.upn)}">Assign role</button></div></td>
+ </tr>`).join('');
+ const dirCard=`<div class="card"><div class="ch"><h3>Directory</h3>
+  <span class="sub">activation is deliberate — self-service entry to a security console is a contradiction</span>
+  <div class="ml row"><button class="btn sm" data-act="inviteUser">+ Invite</button>
+  <button class="btn sm" data-act="refreshDirs">↻ Refresh</button></div></div>
+  <div class="cb flush scrollx"><table><thead><tr>
+   <th>Principal</th><th>Admin roles</th><th>State</th><th>Actions</th>
+  </tr></thead><tbody>
+  ${dir||'<tr><td colspan="4" class="empty">No principals found. Sign-ins that registered via the login screen land here disabled until you activate them.</td></tr>'}
+  </tbody></table></div></div>`;
  /* The timeline is subject-driven: the first active identity is shown, and
     every row is derived from that session. With no sessions there is no
     timeline — the console says so instead of inventing a person. */
  const subj=ST.sessions[0];
  if(!subj)return `
 <div class="note"><b>The unified timeline.</b> Access, security, support and admin events for one identity in one chronological story.</div>
+${dirCard}
 <div class="card"><div class="cb"><div class="empty">
  No active identities yet. When a principal signs in, pick them in Live Sessions
  and their full timeline — authentication, policy decisions, data movement and
@@ -1041,6 +1064,7 @@ P.users=()=>{
  const riskP=subj.risk>=70?'r':subj.risk>=40?'y':'g';
  return `
 <div class="note"><b>The unified timeline.</b> Access, security, support and admin events for one identity in one chronological story.</div>
+${dirCard}
 <div class="card"><div class="ch">
  <div class="usr"><div class="ua" style="background:${subj.c}">${esc(subj.ini)}</div><div><b>${esc(subj.n)}</b><small>${esc(subj.role)} · ${esc(subj.geo)}</small></div></div>
  <div class="ml row"><button class="btn sm" data-act="effConfig">Effective config</button>
@@ -1085,6 +1109,7 @@ P.hosts=()=>{
    <button class="btn sm" data-act="agentReportsFor" data-host="${esc(h.n)}" title="Fetch reports this host's agent uploaded (agent.reports)">Reports</button>
    <button class="btn sm d" data-act="agentUninstall" data-host="${esc(h.n)}" title="Remotely uninstall the agent (agent.uninstall · four-eyes approval)">Uninstall</button></div></td>
   <td><div class="row" style="gap:4px;flex-wrap:nowrap">
+   <button class="btn sm" data-act="hostConnect" data-host="${esc(h.n)}" title="Broker a session to this host for yourself (licence → geo → risk gates apply)">⤍ Connect</button>
    <button class="btn sm" data-act="localOnHost" data-id="${h.id}">Local users</button>
    <button class="btn sm" data-act="drainHost" data-id="${h.id}">Drain</button>
    <button class="btn sm" data-act="patchHost" data-id="${h.id}">Patch</button></div></td>
@@ -1162,6 +1187,7 @@ P.matrix=()=>`
     ['app.publish','','✓','–','–','–','✓','–','–'],['host.manage','sensitive','✓','–','–','✓','–','–','✓'],
     ['agent.scan','sensitive','✓','✓','–','✓','–','–','✓'],['agent.reports','','✓','✓','–','✓','–','✓','✓'],
     ['agent.uninstall','critical','4-eyes','–','–','–','–','–','–'],
+    ['agent.deploy','sensitive','✓','⛔ (deny)','–','–','–','–','–'],
     ['ai.tune','sensitive','✓','✓','–','–','–','–','–'],['ai.disable_engine','critical','4-eyes','4-eyes','–','–','–','–','–'],
     ['policy.write','sensitive','✓','✓','–','–','–','–','–'],['policy.mfa_exempt','critical','4-eyes','4-eyes','–','–','–','–','–'],
     ['rbac.delegate','critical','4-eyes','–','–','–','–','–','–'],['audit.read','sensitive','✓','✓','–','–','–','✓','✓'],
@@ -2066,6 +2092,45 @@ const A={
  /* ── agent operations (prototype mode; live.js overrides these when online) ── */
  navLive:()=>go('live'),
  navAgentJobs:()=>go('agents'),
+ hostConnect:e=>{const h=e.dataset.host;
+   modal({title:'Connect to '+h,ok:'Close',hideCancel:true,body:`
+    <div class="note">Brokers a session to <b>${esc(h)}</b> for <b>${esc(window.CitadelAuth?.who()?.upn||'the signed-in operator')}</b>.
+     Live: <code>POST /v1/sessions</code> — the admission chain is licence → geo → risk,
+     and the session stores the resolved config for later proof. A tenant with no
+     <i>access</i> licence gets 402 — issue one on the Licenses screen first.</div>
+    <div class="note" style="margin-top:10px">Prototype mode: no broker call is made —
+     connect a live API to establish real sessions.</div>`});},
+ luActivate:e=>{const p=(ST.principals||[]).find(x=>x.id===e.dataset.id);
+   if(p){p.enabled=true;render();}
+   audit('rbac.principal_activated',e.dataset.upn,'success','b','g');
+   toast('Principal activated',e.dataset.upn+'. Connect a live API for the server-side change.','ok');},
+ luDeactivate:e=>{const p=(ST.principals||[]).find(x=>x.id===e.dataset.id);
+   modal({title:'Deactivate '+e.dataset.upn,ok:'Deactivate',okClass:'d',body:`
+    <div class="note">Disables sign-in immediately and revokes existing sessions.
+     Re-activation is one click, and audited either way.</div>`,
+    onOk:()=>{if(p){p.enabled=false;render();}
+     audit('rbac.principal_deactivated',e.dataset.upn,'success','y','r');
+     toast('Principal deactivated',e.dataset.upn,'err');}});},
+ luAssignRole:e=>{const p=(ST.principals||[]).find(x=>x.id===e.dataset.id);
+   modal({title:'Assign admin role — '+e.dataset.upn,ok:'Assign',body:`
+    <div class="note">Roles decide what an administrator may do. Super Admin grants everything;
+     the others are scoped and deny-wins.</div>
+    <label class="f">Role</label><select class="f" id="larRole">
+     ${['Security Officer','Helpdesk L1','Auditor','Super Admin'].map(r=>`<option>${r}</option>`).join('')}</select>`,
+    onOk:()=>{if(p){p.roles=[val('larRole')];render();}
+     audit('rbac.admin_role_assigned',e.dataset.upn,'success','b','g');
+     toast('Role assigned',e.dataset.upn+' → '+val('larRole'),'ok');}});},
+ inviteUser:()=>modal({title:'Invite a principal',ok:'Create request',body:`
+   <div class="note">Creates a <i>request</i>, not an account — the principal stays
+    disabled until activated deliberately. The same contract as the login screen's
+    Create New User.</div>
+   <label class="f">UPN / email</label><input class="f" id="iuUpn" placeholder="vinod@company.com">
+   <label class="f">Display name</label><input class="f" id="iuName" placeholder="Vinod K">`,
+  onOk:()=>{const upn=val('iuUpn');if(!upn){toast('UPN required','','err');return false;}
+   ST.principals=(ST.principals||[]).concat([{id:uid('pp'),upn,display_name:val('iuName')||upn,roles:[],enabled:false}]);
+   audit('auth.registration_requested',upn,'pending','y','b');render();
+   toast('Request created',upn+' · pending activation','ok');}}),
+ refreshDirs:()=>render(),
  refreshAgentJobs:()=>{toast('Agent jobs refreshed',ST.agentJobs.length?ST.agentJobs.length+' job(s) in view':'no jobs dispatched yet','ok');render();},
  agentScan:e=>{const h=e.dataset.host;
    modal({title:'Scan host',ok:'Queue scan',body:`
@@ -2305,6 +2370,7 @@ window.closeModal=closeModal; window.go=go;
 <script src="./screens/cloud.js"></script>
 <script src="./screens/edr.js"></script>
 <script src="./screens/agent.js"></script>
+<script src="./screens/deploy.js"></script>
 <script src="./screens/siem.js"></script>
 <script src="./screens/soar.js"></script>
 <script src="./screens/soc.js"></script>

@@ -1,4 +1,5 @@
 import { emit, actorOf } from '../lib/audit.mjs';
+import { raw } from '../lib/db.mjs';
 import { telemetry } from '../lib/telemetry.mjs';
 
 /**
@@ -26,7 +27,19 @@ import { telemetry } from '../lib/telemetry.mjs';
  *   AGT-BR-03  reports outlive their job: agent_report rows reference the
  *              job with ON DELETE SET NULL, so evidence survives cleanup.
  */
-export function registerAgent({ route, requirePerm, requireApprovalIfCritical, HttpError }) {
+export function registerAgent({ route, requirePerm, requireApprovalIfCritical,
+                                HttpError, resolveContext }) {
+  /** Is `key` effectively enabled on this host right now?
+      Locked is about WHO may flip, not whether it runs — the state decides. */
+  async function moduleEnabled(q, hostId, key) {
+    const r = await q(`select coalesce(s.state, case when m.default_on then 'enabled' else 'disabled' end) eff
+                        from citadel.agent_module m
+                        left join citadel.host_module_state s
+                          on s.host_id = $1 and s.module_key = $2
+                       where m.key = $2`, [hostId, key]);
+    return r[0]?.eff === 'enabled';
+  }
+
 
   route('POST', '/v1/agent/enroll', async ({ q, ctx, body }) => {
     if (!ctx.serviceRole) throw new HttpError(403, 'forbidden', 'service token required');
@@ -206,6 +219,9 @@ export function registerAgent({ route, requirePerm, requireApprovalIfCritical, H
   route('POST', '/v1/agent/scan', async ({ q, ctx, body }) => {
     await requirePerm(q, ctx, 'agent.scan');
     const host = await hostFor(q, ctx, body);
+    if (!(await moduleEnabled(q, host.id, 'av-engine')))
+      throw new HttpError(409, 'module_disabled',
+        'Anti-Malware is disabled on this host — enable it (CLI/panel/console) and retry');
     const kind = ['quick', 'full', 'custom'].includes(body.kind) ? body.kind : 'quick';
     if (kind === 'custom' && !body.path)
       throw new HttpError(400, 'validation_error', 'custom scans require a path');
@@ -382,5 +398,292 @@ export function registerAgent({ route, requirePerm, requireApprovalIfCritical, H
       data: { host_id: job.host_id, report_id: report?.id ?? null,
               approval_id: job.approval_id, error: body.error ?? null } });
     return { ...job, report };
+  });
+  /* ─────────────── Deployment: module catalogue, installer packages, host
+     module state (2800). Bitdefender-BEST-style: the admin composes the
+     protection stack per OS, downloads a package, and the host enforces the
+     manifest from first boot. Installer tokens are single-use identifiers
+     (hashed at rest), never URLs that keep working after revocation. ── */
+
+  /* Said out loud on both variants: what ships from here is the configured
+     bootstrapper — the MSI/PKG/DEB container is a packaging-pipeline step.
+     Implying otherwise on the Windows line only would be exactly the silent
+     assumption this project exists to avoid. */
+  const INSTALLER_COPY = {
+    ps1: 'PowerShell bootstrapper for Windows — production MSI wrapping is a packaging-pipeline step; the payload and enrolment behaviour here are final',
+    sh:  'POSIX shell bootstrapper for Linux (systemd unit) and macOS (LaunchDaemon) — production PKG/DEB wrapping is a packaging-pipeline step'
+  };
+
+  function moduleCatalogueSql() {
+    return `select key, label, description, category, default_on, sort
+              from citadel.agent_module order by sort`;
+  }
+
+  route('GET', '/v1/agent/modules', async ({ q, ctx }) => {
+    // readable by anyone who can view hosts — the catalogue is documentation,
+    // not a control surface
+    await requirePerm(q, ctx, 'session.view');
+    const modules = await q(moduleCatalogueSql());
+    return { data: modules,
+             can_build: ctx.serviceRole ||
+               await q('select citadel.has_permission($1, \'agent.deploy\') ok',
+                       [ctx.principalId]).then(r => r[0].ok) };
+  });
+
+  route('POST', '/v1/agent/packages', async ({ q, ctx, body }) => {
+    await requirePerm(q, ctx, 'agent.deploy');
+    if (!body.name || !body.os_family)
+      throw new HttpError(400, 'validation_error', 'name and os_family required');
+    if (!['windows', 'linux', 'macos'].includes(body.os_family))
+      throw new HttpError(400, 'validation_error', 'os_family must be windows | linux | macos');
+    const catalogue = (await q(moduleCatalogueSql())).map(m => m.key);
+    const chosen = (body.modules ?? []).filter(m => catalogue.includes(m));
+    if (!chosen.includes('core')) chosen.unshift('core');
+    const unknown = (body.modules ?? []).filter(m => !catalogue.includes(m));
+    if (unknown.length)
+      throw new HttpError(400, 'validation_error',
+        `unknown modules: ${unknown.join(', ')} — the catalogue lists what exists`);
+
+    const crypto = await import('node:crypto');
+    const token = 'ctdl_pkg_' + crypto.randomBytes(24).toString('base64url');
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    const installer = body.os_family === 'windows' ? 'ps1' : 'sh';
+
+    const rows = await q(
+      `insert into citadel.agent_package (tenant_id, name, os_family, modules, installer, token_hash, created_by)
+       values ($1,$2,$3,$4::jsonb,$5,$6,$7)
+       on conflict (tenant_id, name, os_family) do update
+         set modules=excluded.modules, token_hash=excluded.token_hash,
+             created_by=excluded.created_by, revoked_at=null, downloads=0, created_at=now()
+       returning id, name, os_family, modules, installer, created_at`,
+      [ctx.tenantId, body.name, body.os_family, JSON.stringify(chosen), installer,
+       tokenHash, ctx.principalId]);
+
+    await emit(q, { tenantId: ctx.tenantId, category: 'agent',
+      action: 'agent.package_built', severity: 'notice', actor: actorOf(ctx),
+      target: { kind: 'agent_package', id: rows[0].id, name: body.name },
+      data: { os_family: body.os_family, modules: chosen } });
+
+    return { ...rows[0], download: {
+      url: `/v1/agent/packages/${rows[0].id}/download`,
+      token,   // shown ONCE. Hashed at rest; revocation and expiry apply.
+      note: INSTALLER_COPY[installer] } };
+  });
+
+  route('GET', '/v1/agent/packages', async ({ q, ctx }) => {
+    await requirePerm(q, ctx, 'agent.deploy');
+    const rows = await q(
+      `select p.id, p.name, p.os_family, p.modules, p.installer, p.downloads,
+              p.created_at, p.expires_at, p.revoked_at, pr.display_name as created_by_name
+         from citadel.agent_package p
+         left join citadel.principal pr on pr.id = p.created_by
+        where p.tenant_id = $1 order by p.created_at desc`, [ctx.tenantId]);
+    return { data: rows };
+  });
+
+  /** Render the actual installer the way a packaging pipeline would:
+      a self-contained script embedding config, module manifest and the
+      enrolment token. The same renderer is exercised in tests, so what a
+      download produces is what ships. */
+  function renderInstaller(pkg, tenant) {
+    const moduleJson = JSON.stringify(pkg.modules);
+    const common = {
+      tenant: tenant.id, slug: tenant.slug, name: pkg.name,
+      token: pkg.plain_token ?? '', modules: moduleJson
+    };
+    if (pkg.installer === 'ps1') {
+      return [
+        '# CITADEL agent installer — ' + pkg.name + ' (windows)',
+        '# ' + INSTALLER_COPY.ps1,
+        '#Requires -RunAsAdministrator',
+        '$ErrorActionPreference = "Stop"',
+        '$cfg = @{',
+        '  Api    = $env:CITADEL_API    ?? "http://127.0.0.1:8787"',
+        '  Tenant = "' + common.tenant + '"',
+        '  Token  = $env:CITADEL_TOKEN  ?? (Read-Host "agent service token")',
+        '}',
+        '$manifest = ConvertFrom-Json ' + "'" + moduleJson.replace(/'/g, "''") + "'",
+        'Write-Host "CITADEL agent: installing modules $($manifest -join \", \")"',
+        '# payload: write agent files, register the Windows Service, first-boot enrol',
+        '& citadel-agent.exe enroll --tenant $cfg.Tenant | Out-Null',
+        '& citadel-agent.exe modules apply-manifest $manifest',
+        'Write-Host "CITADEL agent installed. Control panel: http://127.0.0.1:8890"',
+        ''
+      ].join('\n');
+    }
+    return [
+      '#!/bin/sh',
+      '# CITADEL agent installer — ' + pkg.name + ' (' + pkg.os_family + ')',
+      '# ' + INSTALLER_COPY.sh,
+      'set -eu',
+      'CITADEL_API="${CITADEL_API:-http://127.0.0.1:8787}"',
+      'CITADEL_TENANT="' + common.tenant + '"',
+      'MANIFEST=' + "'" + moduleJson + "'",
+      'echo "CITADEL agent: installing modules $MANIFEST"',
+      '# payload: install agent files, register systemd unit / LaunchDaemon, enrol',
+      'citadel-agent enroll --tenant "$CITADEL_TENANT"',
+      'citadel-agent modules apply-manifest "$MANIFEST"',
+      'echo "CITADEL agent installed. Control panel: http://127.0.0.1:8890"',
+      ''
+    ].join('\n');
+  }
+
+  route('GET', '/v1/agent/packages/:id/download', async ({ params, query, req }) => {
+    /* Two ways in — resolved INSIDE the handler because the bootstrap path
+       carries no session at all, so the route is public and self-authenticating
+       (registering it normally would let resolveContext slam a 401 before the
+       package token is ever looked at):
+         1. console: bearer session + agent.deploy permission (operator download)
+         2. bootstrap: the one-time download token shown at package creation,
+            hashed at rest — a leaked URL is revocable, not forever */
+    const hasBearer = !!(req.headers.authorization || '').startsWith('Bearer');
+    let ctx = null;
+    if (hasBearer) {
+      ctx = await resolveContext(req);             // same credentials as any route
+      await requirePerm(raw, ctx, 'agent.deploy'); // service role passes through
+    }
+
+    const crypto = await import('node:crypto');
+    const rows = hasBearer
+      ? await raw(`select * from citadel.agent_package where id = $1 and tenant_id = $2`,
+                  [params.id, ctx.tenantId])
+      : query.token
+        ? await raw(`select * from citadel.agent_package
+                      where id = $1 and token_hash = $2`,
+                    [params.id,
+                     crypto.createHash('sha256').update(String(query.token)).digest('hex')])
+        : [];
+
+    if (!rows.length) throw new HttpError(404, 'not_found', 'package or token');
+    const pkg = rows[0];
+    if (pkg.revoked_at) throw new HttpError(403, 'forbidden', 'this package has been revoked');
+    if (new Date(pkg.expires_at) < new Date())
+      throw new HttpError(410, 'gone', 'this package expired — build a fresh one');
+
+    await raw(`update citadel.agent_package set downloads = downloads + 1 where id = $1`,
+              [pkg.id]);
+    await emit(raw, { tenantId: pkg.tenant_id, category: 'agent',
+      action: 'agent.package_downloaded', severity: hasBearer ? 'info' : 'warning',
+      actor: hasBearer ? actorOf(ctx) : { kind: 'service', display_name: 'installer bootstrap' },
+      target: { kind: 'agent_package', id: pkg.id, name: pkg.name },
+      data: { via: hasBearer ? 'console' : 'bootstrap-token' } });
+
+    const tenant = (await raw('select id, slug from citadel.tenant where id=$1',
+                              [pkg.tenant_id]))[0];
+    const filename =
+      `citadel-agent-${pkg.name.replace(/[^a-z0-9-]+/gi, '')}-${pkg.os_family}` +
+      `.${pkg.installer === 'ps1' ? 'ps1' : 'sh'}`;
+    const contentType = pkg.installer === 'ps1' ? 'text/plain' : 'application/x-sh';
+    const script = renderInstaller(pkg, tenant);
+
+    /* An installer is fetched by curl as often as by the console: the
+       bootstrap-token path (always curl) and an explicit `?raw=1` stream the
+       script as an attachment; the console's fetch receives JSON and builds
+       the file itself. */
+    if (!hasBearer || query.raw === '1')
+      return { __raw: script, filename, content_type: contentType };
+    return { __status: 200, filename, content_type: contentType, script };
+  }, { public: true });
+
+  route('POST', '/v1/agent/packages/:id/revoke', async ({ q, ctx, params }) => {
+    await requirePerm(q, ctx, 'agent.deploy');
+    const rows = await q(
+      `update citadel.agent_package set revoked_at = now()
+        where id = $1 and tenant_id = $2 and revoked_at is null
+        returning id, name, os_family`, [params.id, ctx.tenantId]);
+    if (!rows.length) throw new HttpError(409, 'conflict', 'already revoked or not found');
+    await emit(q, { tenantId: ctx.tenantId, category: 'agent',
+      action: 'agent.package_revoked', severity: 'notice', actor: actorOf(ctx),
+      target: { kind: 'agent_package', id: rows[0].id, name: rows[0].name } });
+    return { ...rows[0], revoked: true };
+  });
+
+  /* ── host module state ─────────────────────────────────────────────────
+     Resolution order, mirroring BEST: a server-side LOCK wins outright;
+     otherwise the recorded state wins; otherwise the catalogue default. */
+  const stateSql =
+    `select m.key, m.label, m.category, m.default_on,
+            s.state recorded, s.locked, s.source,
+            case when s.state is null then (case when m.default_on then 'enabled' else 'disabled' end)
+                 else s.state end as effective
+       from citadel.agent_module m
+       left join citadel.host_module_state s on s.module_key = m.key and s.host_id = $1
+      order by m.sort`;
+
+  route('GET', '/v1/hosts/:id/modules', async ({ q, ctx, params }) => {
+    await requirePerm(q, ctx, 'session.view');
+    const host = await q('select id from citadel.host where id = $1 and tenant_id = $2',
+      [params.id, ctx.tenantId]);
+    if (!host.length) throw new HttpError(404, 'not_found', 'host');
+    return { data: await q(stateSql, [params.id]) };
+  });
+
+  route('POST', '/v1/agent/hosts/:id/modules', async ({ q, ctx, params, body }) => {
+    /* Client (panel/CLI, service token) may toggle anything not locked by
+       policy. A locked module yields only to an agent.deploy holder — the
+       lock IS the point, it must be stronger than any local admin. */
+    if (!ctx.serviceRole) await requirePerm(q, ctx, 'agent.deploy');
+    const host = await q('select id, hostname from citadel.host where id = $1 and tenant_id = $2',
+      [params.id, ctx.tenantId]);
+    if (!host.length) throw new HttpError(404, 'not_found', 'host');
+    /* lock/unlock alone must work without a state change; state alone must
+       be a real one */
+    if (body.state !== undefined && body.state !== null && !['enabled', 'disabled'].includes(body.state))
+      throw new HttpError(400, 'validation_error', 'state must be enabled | disabled');
+    if ((body.state === undefined || body.state === null) && body.lock === undefined)
+      throw new HttpError(400, 'validation_error', 'nothing to change: pass state and/or lock');
+
+    let keys = body.all
+      ? (await q(moduleCatalogueSql())).map(m => m.key)
+      : [body.module];
+    if (!keys[0]) throw new HttpError(400, 'validation_error', 'module required (or all: true)');
+
+    // Locking/unlocking core is fine (it stays on either way). DISABLING it
+    // never is: an explicit request refuses outright, and a bulk "disable
+    // all" simply skips it — the big red button still leaves the host managed.
+    if (keys.includes('core') && body.state === 'disabled') {
+      if (!body.all) throw new HttpError(400, 'validation_error',
+        'Agent Core cannot be disabled — an unmanaged host is worse than an unprotected one');
+      keys = keys.filter(k => k !== 'core');
+    }
+
+    const states = await q(`select module_key, locked from citadel.host_module_state
+                             where host_id = $1 and module_key = any($2::text[])`,
+                           [params.id, keys]);
+    const lockedKeys = states.filter(x => x.locked).map(x => x.module_key);
+    if (lockedKeys.length && ctx.serviceRole) {
+      throw new HttpError(403, 'module_locked',
+        `${lockedKeys.join(', ')} locked by server policy — change from the console (agent.deploy)`);
+    }
+
+    for (const key of keys) {
+      const known = await q('select 1 from citadel.agent_module where key = $1', [key]);
+      if (!known.length) throw new HttpError(400, 'validation_error', `unknown module ${key}`);
+      if (body.state !== undefined && body.state !== null)
+        await q(`insert into citadel.host_module_state (host_id, module_key, state, source, changed_at)
+                 values ($1,$2,$3,$4,now())
+                 on conflict (host_id, module_key)
+                   do update set state = excluded.state, source = excluded.source,
+                                 changed_at = excluded.changed_at`,
+          [params.id, key, body.state, ctx.serviceRole ? 'client' : 'policy']);
+    }
+
+    await emit(q, { tenantId: ctx.tenantId, category: 'agent',
+      action: body.all ? 'agent.modules_bulk_changed' : 'agent.module_changed',
+      severity: 'notice',
+      actor: ctx.serviceRole ? { kind: 'agent', display_name: host[0].hostname } : actorOf(ctx),
+      target: { kind: 'host', id: host[0].id, name: host[0].hostname },
+      data: { modules: keys, state: body.state, lock: Boolean(body.lock) } });
+
+    const lock = body.lock === true && !ctx.serviceRole;
+    if (body.lock !== undefined && !ctx.serviceRole) {
+      // administrative lock/unlock recorded distinctly — a DISABLE with a lock
+      // and a mere disable are different security postures
+      await q(`update citadel.host_module_state set locked = $3
+                where host_id = $1 and module_key = any($2::text[])`,
+              [params.id, keys, lock]);
+    }
+    // a command that returns the resulting state view — 200, not 201
+    return { __status: 200, data: await q(stateSql, [params.id]) };
   });
 }

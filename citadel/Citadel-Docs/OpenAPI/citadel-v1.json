@@ -560,6 +560,273 @@
         }
       }
     },
+    "/v1/admin-roles": {
+      "get": {
+        "operationId": "getAdminRoles",
+        "summary": "Role catalogue: names + permission counts, for the assignment UI.",
+        "description": "**Permission:** `rbac.read`",
+        "tags": [
+          "identity"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-citadel": {
+          "permissions": [
+            "rbac.read"
+          ],
+          "critical": false,
+          "businessRules": [],
+          "auditEvents": [],
+          "sourceModule": "identity",
+          "generatedFrom": "live-router"
+        }
+      }
+    },
+    "/v1/admin-roles/{name}/assign": {
+      "post": {
+        "operationId": "postAdminRolesNameAssign",
+        "summary": "POST /v1/admin-roles/:name/assign",
+        "description": "**Permission:** `rbac.write`\n\n**Audit events:** `rbac.admin_role_assigned`",
+        "tags": [
+          "identity"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-citadel": {
+          "permissions": [
+            "rbac.write"
+          ],
+          "critical": false,
+          "businessRules": [],
+          "auditEvents": [
+            "rbac.admin_role_assigned"
+          ],
+          "sourceModule": "identity",
+          "generatedFrom": "live-router"
+        }
+      }
+    },
+    "/v1/admin-roles/{name}/assign/{principal}": {
+      "delete": {
+        "operationId": "deleteAdminRolesNameAssignPrincipal",
+        "summary": "DELETE /v1/admin-roles/:name/assign/:principal",
+        "description": "**Permission:** `rbac.write`\n\n**Audit events:** `rbac.admin_role_revoked`",
+        "tags": [
+          "identity"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "principal",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-citadel": {
+          "permissions": [
+            "rbac.write"
+          ],
+          "critical": false,
+          "businessRules": [],
+          "auditEvents": [
+            "rbac.admin_role_revoked"
+          ],
+          "sourceModule": "identity",
+          "generatedFrom": "live-router"
+        }
+      }
+    },
+    "/v1/admin-roles/assignments": {
+      "get": {
+        "operationId": "getAdminRolesAssignments",
+        "summary": "All assignments in one batched join — the console directory needs the answer for every principal without an N+1.",
+        "description": "**Permission:** `rbac.read`",
+        "tags": [
+          "identity"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-citadel": {
+          "permissions": [
+            "rbac.read"
+          ],
+          "critical": false,
+          "businessRules": [],
+          "auditEvents": [],
+          "sourceModule": "identity",
+          "generatedFrom": "live-router"
+        }
+      }
+    },
     "/v1/agent/enroll": {
       "post": {
         "operationId": "postAgentEnroll",
@@ -678,6 +945,81 @@
         ],
         "x-citadel": {
           "permissions": [],
+          "critical": false,
+          "businessRules": [],
+          "auditEvents": [],
+          "sourceModule": "agent",
+          "generatedFrom": "live-router"
+        }
+      }
+    },
+    "/v1/agent/hosts/{id}/modules": {
+      "post": {
+        "operationId": "postAgentHostsIdModules",
+        "summary": "POST /v1/agent/hosts/:id/modules",
+        "description": "**Permission:** `agent.deploy`\n\n**Service token:** accepted, for agent and collector traffic.",
+        "tags": [
+          "agent"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-citadel": {
+          "permissions": [
+            "agent.deploy"
+          ],
           "critical": false,
           "businessRules": [],
           "auditEvents": [],
@@ -854,6 +1196,306 @@
           "critical": false,
           "businessRules": [],
           "auditEvents": [],
+          "sourceModule": "agent",
+          "generatedFrom": "live-router"
+        }
+      }
+    },
+    "/v1/agent/modules": {
+      "get": {
+        "operationId": "getAgentModules",
+        "summary": "GET /v1/agent/modules",
+        "description": "**Permission:** `session.view`\n\n**Service token:** accepted, for agent and collector traffic.",
+        "tags": [
+          "agent"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-citadel": {
+          "permissions": [
+            "session.view"
+          ],
+          "critical": false,
+          "businessRules": [],
+          "auditEvents": [],
+          "sourceModule": "agent",
+          "generatedFrom": "live-router"
+        }
+      }
+    },
+    "/v1/agent/packages": {
+      "get": {
+        "operationId": "getAgentPackages",
+        "summary": "GET /v1/agent/packages",
+        "description": "**Permission:** `agent.deploy`",
+        "tags": [
+          "agent"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-citadel": {
+          "permissions": [
+            "agent.deploy"
+          ],
+          "critical": false,
+          "businessRules": [],
+          "auditEvents": [],
+          "sourceModule": "agent",
+          "generatedFrom": "live-router"
+        }
+      },
+      "post": {
+        "operationId": "postAgentPackages",
+        "summary": "POST /v1/agent/packages",
+        "description": "**Permission:** `agent.deploy`\n\n**Audit events:** `agent.package_built`",
+        "tags": [
+          "agent"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-citadel": {
+          "permissions": [
+            "agent.deploy"
+          ],
+          "critical": false,
+          "businessRules": [],
+          "auditEvents": [
+            "agent.package_built"
+          ],
+          "sourceModule": "agent",
+          "generatedFrom": "live-router"
+        }
+      }
+    },
+    "/v1/agent/packages/{id}/download": {
+      "get": {
+        "operationId": "getAgentPackagesIdDownload",
+        "summary": "GET /v1/agent/packages/:id/download",
+        "description": "**Audit events:** `agent.package_downloaded`\n\n**Unauthenticated.** No credential required.",
+        "tags": [
+          "agent"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "x-citadel": {
+          "permissions": [],
+          "critical": false,
+          "businessRules": [],
+          "auditEvents": [
+            "agent.package_downloaded"
+          ],
+          "sourceModule": "agent",
+          "generatedFrom": "live-router"
+        }
+      }
+    },
+    "/v1/agent/packages/{id}/revoke": {
+      "post": {
+        "operationId": "postAgentPackagesIdRevoke",
+        "summary": "POST /v1/agent/packages/:id/revoke",
+        "description": "**Permission:** `agent.deploy`\n\n**Audit events:** `agent.package_revoked`",
+        "tags": [
+          "agent"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-citadel": {
+          "permissions": [
+            "agent.deploy"
+          ],
+          "critical": false,
+          "businessRules": [],
+          "auditEvents": [
+            "agent.package_revoked"
+          ],
           "sourceModule": "agent",
           "generatedFrom": "live-router"
         }
@@ -9374,6 +10016,68 @@
         }
       }
     },
+    "/v1/hosts/{id}/modules": {
+      "get": {
+        "operationId": "getHostsIdModules",
+        "summary": "GET /v1/hosts/:id/modules",
+        "description": "**Permission:** `session.view`",
+        "tags": [
+          "agent"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-citadel": {
+          "permissions": [
+            "session.view"
+          ],
+          "critical": false,
+          "businessRules": [],
+          "auditEvents": [],
+          "sourceModule": "agent",
+          "generatedFrom": "live-router"
+        }
+      }
+    },
     "/v1/licenses": {
       "get": {
         "operationId": "getLicenses",
@@ -12548,6 +13252,160 @@
         }
       }
     },
+    "/v1/principals/{id}/activate": {
+      "post": {
+        "operationId": "postPrincipalsIdActivate",
+        "summary": "POST /v1/principals/:id/activate",
+        "description": "**Permission:** `rbac.write`\n\n**Audit events:** `rbac.principal_activated`",
+        "tags": [
+          "identity"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-citadel": {
+          "permissions": [
+            "rbac.write"
+          ],
+          "critical": false,
+          "businessRules": [],
+          "auditEvents": [
+            "rbac.principal_activated"
+          ],
+          "sourceModule": "identity",
+          "generatedFrom": "live-router"
+        }
+      }
+    },
+    "/v1/principals/{id}/deactivate": {
+      "post": {
+        "operationId": "postPrincipalsIdDeactivate",
+        "summary": "POST /v1/principals/:id/deactivate",
+        "description": "**Permission:** `rbac.write`\n\n**Audit events:** `rbac.principal_deactivated`",
+        "tags": [
+          "identity"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-citadel": {
+          "permissions": [
+            "rbac.write"
+          ],
+          "critical": false,
+          "businessRules": [],
+          "auditEvents": [
+            "rbac.principal_deactivated"
+          ],
+          "sourceModule": "identity",
+          "generatedFrom": "live-router"
+        }
+      }
+    },
     "/v1/principals/{id}/roles": {
       "get": {
         "operationId": "getPrincipalsIdRoles",
@@ -12670,6 +13528,75 @@
             "audit.viewed"
           ],
           "sourceModule": "identity",
+          "generatedFrom": "live-router"
+        }
+      }
+    },
+    "/v1/principals/invite": {
+      "post": {
+        "operationId": "postPrincipalsInvite",
+        "summary": "Admin-invited principal — the console's \"+ Invite\". Authenticated (rbac.write) unlike register: self-service entry is a request coming from the unauthenticated edge; an invitation is an administrator's act, and the audit trail must name them. The invited user sets their own password through the forgot-password flow after activation.",
+        "description": "**Permission:** `rbac.write`\n\n**Audit events:** `rbac.principal_invited`",
+        "tags": [
+          "auth"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-citadel": {
+          "permissions": [
+            "rbac.write"
+          ],
+          "critical": false,
+          "businessRules": [],
+          "auditEvents": [
+            "rbac.principal_invited"
+          ],
+          "sourceModule": "auth",
           "generatedFrom": "live-router"
         }
       }

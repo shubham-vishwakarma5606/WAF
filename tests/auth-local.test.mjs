@@ -66,7 +66,7 @@ section('The production anchor exists and is clean');
   check('agent permissions exist',
     (await raw(`select key, risk from citadel.permission where key like 'agent.%' order by key`))
       .map(x => `${x.key}:${x.risk}`).join(',')
-      === 'agent.reports:normal,agent.scan:sensitive,agent.uninstall:critical');
+      === 'agent.deploy:sensitive,agent.reports:normal,agent.scan:sensitive,agent.uninstall:critical');
 }
 
 section('scrypt primitives');

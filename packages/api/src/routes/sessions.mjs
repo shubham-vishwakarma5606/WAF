@@ -31,6 +31,10 @@ export function registerSessions({ route, requirePerm, HttpError }) {
   });
 
   route('POST', '/v1/sessions', async ({ q, ctx, body }) => {
+    /* "My shortcut": omitting principal_id brokers a session for the CALLER.
+       An operator brokering for someone else names them — the per-host
+       Connect button relies on exactly this default. */
+    const principalId = body.principal_id ?? ctx.principalId;
     // Broker admission: licence gate -> policy resolve -> threat eval -> create
     const lic = await q(`select * from citadel.license_check($1,'access')`, [ctx.tenantId]);
     if (!lic[0].allowed) {
@@ -48,7 +52,7 @@ export function registerSessions({ route, requirePerm, HttpError }) {
     const cfgRows = await q(
       `select setting_key, value, scope_kind, locked
          from citadel.resolve_config($1,$2,null,$3,$4::citadel.os_family)`,
-      [ctx.tenantId, body.principal_id, body.country ?? null, h.os_family]);
+      [ctx.tenantId, principalId, body.country ?? null, h.os_family]);
     const cfg = Object.fromEntries(cfgRows.map(r =>
       [r.setting_key, { value: r.value, from: r.scope_kind, locked: r.locked }]));
 
@@ -65,7 +69,7 @@ export function registerSessions({ route, requirePerm, HttpError }) {
 
     const threat = await q(
       `select * from citadel.evaluate_threat($1,$2,null,$3::inet,$4::jsonb)`,
-      [ctx.tenantId, body.principal_id, body.source_ip ?? '0.0.0.0',
+      [ctx.tenantId, principalId, body.source_ip ?? '0.0.0.0',
        JSON.stringify(body.signals ?? [])]);
     const t = threat[0];
     if (t.action === 'terminate') {
@@ -76,13 +80,13 @@ export function registerSessions({ route, requirePerm, HttpError }) {
       throw new HttpError(403, 'risk_blocked', `risk score ${t.fused} exceeds threshold`);
     }
 
-    const roles = await q(`select role_id from citadel.effective_roles($1)`, [body.principal_id]);
+    const roles = await q(`select role_id from citadel.effective_roles($1)`, [principalId]);
     const ins = await q(
       `insert into citadel.session
          (tenant_id, principal_id, host_id, pool_id, client_kind, source_ip, geo_country,
           effective_config, applied_roles, risk_score, mfa_method, state)
        values ($1,$2,$3,$4,$5,$6::inet,$7,$8::jsonb,$9::uuid[],$10,$11,'active') returning *`,
-      [ctx.tenantId, body.principal_id, h.id, h.pool_id, body.client_kind ?? 'html5',
+      [ctx.tenantId, principalId, h.id, h.pool_id, body.client_kind ?? 'html5',
        body.source_ip ?? '0.0.0.0', body.country ?? null, JSON.stringify(cfg),
        roles.map(r => r.role_id), t.fused, body.mfa_method ?? 'totp']);
 

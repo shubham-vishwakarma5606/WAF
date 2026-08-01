@@ -205,4 +205,114 @@ export function registerIdentity({ route, requirePerm, HttpError }) {
     });
     return upd[0];
   });
+
+  /** Role catalogue: names + permission counts, for the assignment UI. */
+  route('GET', '/v1/admin-roles', async ({ q, ctx }) => {
+    await requirePerm(q, ctx, 'rbac.read');
+    const rows = await q(
+      `select r.id, r.name, r.description, r.is_builtin,
+              count(ap.permission_key) filter (where ap.effect = 'allow') grants,
+              count(a.principal_id)                          members
+         from citadel.admin_role r
+         left join citadel.admin_role_permission ap on ap.role_id = r.id
+         left join citadel.admin_role_assignment a on a.role_id = r.id
+        where r.tenant_id = $1
+        group by r.id order by r.name`, [ctx.tenantId]);
+    return { data: rows };
+  });
+
+  /** All assignments in one batched join — the console directory needs the
+     answer for every principal without an N+1. */
+  route('GET', '/v1/admin-roles/assignments', async ({ q, ctx }) => {
+    await requirePerm(q, ctx, 'rbac.read');
+    const rows = await q(
+      `select a.principal_id, array_agg(r.name order by r.name) roles
+         from citadel.admin_role_assignment a
+         join citadel.admin_role r on r.id = a.role_id
+        where r.tenant_id = $1
+        group by a.principal_id`, [ctx.tenantId]);
+    return { data: rows };
+  });
+
+  /* Gap from the operator review: activation and role assignment had no
+     API — a new user sat disabled and the only way out was psql. Both are
+     rbac.write; both are audited with the names, not just ids. */
+  route('POST', '/v1/principals/:id/activate', async ({ q, ctx, params }) => {
+    await requirePerm(q, ctx, 'rbac.write');
+    const rows = await q(
+      `update citadel.principal set enabled = true
+        where id = $1 and tenant_id = $2 and enabled = false
+        returning id, upn, display_name`, [params.id, ctx.tenantId]);
+    if (!rows.length)
+      throw new HttpError(409, 'conflict', 'principal is already active or does not exist');
+    await emit(q, {
+      tenantId: ctx.tenantId, category: 'rbac', action: 'rbac.principal_activated',
+      severity: 'notice', actor: actorOf(ctx),
+      target: { kind: 'principal', id: rows[0].id, name: rows[0].upn },
+      data: { display_name: rows[0].display_name } });
+    return { __status: 200, ...rows[0] };
+  });
+
+  route('POST', '/v1/principals/:id/deactivate', async ({ q, ctx, params, body }) => {
+    await requirePerm(q, ctx, 'rbac.write');
+    if (params.id === ctx.principalId)
+      throw new HttpError(400, 'validation_error', 'you cannot deactivate yourself');
+    const rows = await q(
+      `update citadel.principal set enabled = false
+        where id = $1 and tenant_id = $2 and enabled = true
+        returning id, upn, display_name`, [params.id, ctx.tenantId]);
+    if (!rows.length)
+      throw new HttpError(409, 'conflict', 'principal is already disabled or does not exist');
+    // a deactivated principal WANTS their sessions dead — revoke local auth
+    // sessions too, or the flip is cosmetic for the next 8 hours
+    await q(`update citadel.auth_session set revoked_at = now()
+              where principal_id = $1 and revoked_at is null`, [params.id]);
+    await q(`update citadel.session set state = 'ended'
+              where principal_id = $1 and state in ('active','connecting')`, [params.id]);
+    await emit(q, {
+      tenantId: ctx.tenantId, category: 'rbac', action: 'rbac.principal_deactivated',
+      severity: 'warning', actor: actorOf(ctx),
+      target: { kind: 'principal', id: rows[0].id, name: rows[0].upn },
+      data: { reason: body.reason ?? null } });
+    return { __status: 200, ...rows[0] };
+  });
+
+  route('POST', '/v1/admin-roles/:name/assign', async ({ q, ctx, params, body }) => {
+    await requirePerm(q, ctx, 'rbac.write');
+    const role = await q(
+      `select id, name from citadel.admin_role where tenant_id = $1 and name = $2`,
+      [ctx.tenantId, params.name]);
+    if (!role.length) throw new HttpError(404, 'not_found', 'admin role');
+    // accept an id or the upn the administrator actually knows
+    const p = await q(
+      `select id, upn, enabled from citadel.principal
+        where tenant_id = $1 and (id::text = $2 or upn = $2)`,
+      [ctx.tenantId, body.principal ?? '']);
+    if (!p.length) throw new HttpError(404, 'not_found', 'principal');
+    await q(
+      `insert into citadel.admin_role_assignment (role_id, principal_id, scope_kind)
+       values ($1, $2, 'tenant') on conflict do nothing`, [role[0].id, p[0].id]);
+    await emit(q, {
+      tenantId: ctx.tenantId, category: 'rbac', action: 'rbac.admin_role_assigned',
+      severity: 'notice', actor: actorOf(ctx),
+      target: { kind: 'principal', id: p[0].id, name: p[0].upn },
+      data: { role: role[0].name } });
+    return { principal: p[0].upn, role: role[0].name, active: p[0].enabled };
+  });
+
+  route('DELETE', '/v1/admin-roles/:name/assign/:principal', async ({ q, ctx, params }) => {
+    await requirePerm(q, ctx, 'rbac.write');
+    const del = await q(
+      `delete from citadel.admin_role_assignment a
+        using citadel.admin_role r, citadel.principal p
+        where a.role_id = r.id and a.principal_id = p.id
+          and r.tenant_id = $1 and r.name = $2 and (p.upn = $3 or p.id::text = $3)
+        returning p.upn`, [ctx.tenantId, params.name, params.principal]);
+    if (!del.length) throw new HttpError(404, 'not_found', 'assignment');
+    await emit(q, {
+      tenantId: ctx.tenantId, category: 'rbac', action: 'rbac.admin_role_revoked',
+      severity: 'notice', actor: actorOf(ctx),
+      target: { kind: 'principal', name: del[0].upn }, data: { role: params.name } });
+    return { principal: del[0].upn, role: params.name, revoked: true };
+  });
 }

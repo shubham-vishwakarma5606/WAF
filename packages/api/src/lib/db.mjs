@@ -59,6 +59,14 @@ export async function withTenant(ctx, fn) {
     const db = impl.db;
     await db.exec('begin');
     try {
+      /* Same protection the postgres branch below has, and for the reason
+         documented there: PGlite is one long-lived session, so whatever
+         search_path the LAST migration set would otherwise stay in force
+         for runtime queries. A migration that narrows it (forgetting
+         `public`, where pgcrypto lives) silently disables digest()/crypt()
+         — every audit insert dies 42883 while 100% of table refs keep
+         working. Set it per transaction; never trust leak-over state. */
+      await db.query(`select set_config('search_path','citadel, public',true)`);
       await db.query(`select set_config('citadel.tenant_id',$1,true)`, [tenantId ?? '']);
       await db.query(`select set_config('citadel.principal_id',$1,true)`, [principalId ?? '']);
       await db.query(`select set_config('citadel.service_role',$1,true)`, [serviceRole ? 'on' : 'off']);

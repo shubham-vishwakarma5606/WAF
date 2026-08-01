@@ -11,6 +11,9 @@
 import os from 'node:os';
 import { platform, detectPlatform, execStep, uninstallPlan } from './platform/index.mjs';
 import { TelemetryCollector } from './collectors/telemetry.mjs';
+import { ModuleState } from './module-state.mjs';
+import { runCli, defaultStateFile, AGENT_MODULE_CATALOGUE } from './cli.mjs';
+import { startPanel } from './panel.mjs';
 
 const API      = process.env.CITADEL_API   || 'http://127.0.0.1:8787';
 const TOKEN    = process.env.CITADEL_TOKEN || 'dev-service-token';
@@ -277,7 +280,23 @@ export async function sendTelemetry() {
 export async function main() {
   const p = platform();
   log(`starting on ${p.family} — API ${API}${DRY_RUN ? ' [DRY RUN]' : ''}`);
-  await enroll();
+  const mstate = new ModuleState(defaultStateFile());
+  const host = await enroll();
+
+  /* The BEST-style local panel: GUI for this machine's modules, loopback
+     only, greying out whatever server policy has locked. Off by default —
+     a server image shouldn't grow a listener nobody asked for; and the CLI
+     covers everything it does. */
+  if (process.env.CITADEL_PANEL === '1')
+    await startPanel({ state: mstate, catalogue: AGENT_MODULE_CATALOGUE,
+      sync: async (r) => {
+        for (const key of r.changed) {
+          await api(`/v1/agent/hosts/${host.id}/modules`, { method: 'POST',
+            body: { module: key, state: r.state ?? 'enabled' } });
+        }
+      } });
+  log('modules: ' + mstate.snapshot(AGENT_MODULE_CATALOGUE)
+    .map(m => `${m.key}=${m.state}${m.locked ? '🔒' : ''}`).join(' '));
 
   let timer = null;
   const stop = () => { clearInterval(timer); log('shutting down'); process.exit(0); };
@@ -290,10 +309,17 @@ export async function main() {
       const t0 = await pollTasks();
       if (t0.tasks) log(`processed ${t0.tasks} agent task(s)`);
       if (t0.stopAfter) return stop();   // armed uninstall: leave cleanly
-      await sendTelemetry();
-      const t = await sendEdrTelemetry();
-      if (t.accepted) log(`telemetry: ${t.accepted} event(s)` +
-        (t.detections ? `, ${t.detections} detection(s) raised` : ''));
+      /* module states gate what this host does. The server is authoritative
+         (it will refuse to queue a scan against a disabled engine), so the
+         local check is there to stop us doing work the console would log
+         as refused anyway — and to keep "disable everything" honest when
+         the API is unreachable. */
+      if (mstate.isEnabled('edr-telemetry')) {
+        await sendTelemetry();
+        const t = await sendEdrTelemetry();
+        if (t.accepted) log(`telemetry: ${t.accepted} event(s)` +
+          (t.detections ? `, ${t.detections} detection(s) raised` : ''));
+      } else log('edr-telemetry disabled on this host — collector idle');
     } catch (e) { log('cycle error:', e.message); }
   };
 
@@ -302,4 +328,11 @@ export async function main() {
   process.on('SIGINT', stop); process.on('SIGTERM', stop);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main();
+/* citadel-agent status|modules …  → local CLI (no daemon needed)
+   citadel-agent                     → the service loop */
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const argv = process.argv.slice(2);
+  if (['status', 'modules'].includes(argv[0])) {
+    runCli(argv).then(r => process.exit(r.ok === false ? 2 : 0));
+  } else main();
+}

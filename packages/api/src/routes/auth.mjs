@@ -104,7 +104,7 @@ async function createSession(principal, req, { rotated = false } = {}) {
   return { token, expires_in: 12 * 3600, live: !rotated };
 }
 
-export function registerAuth({ route, HttpError }) {
+export function registerAuth({ route, requirePerm, HttpError }) {
 
   /* ───────────────────────────────────────── sign in ─────────────────── */
   /**
@@ -264,7 +264,7 @@ export function registerAuth({ route, HttpError }) {
         actor: { kind: 'user', display_name: upn },
         target: { kind: 'principal', id: rows[0].id, name: upn },
         source: { ip: req?.ip ?? null },
-        data: { note: 'principal created disabled; an administrator must enable it' } });
+          data: { note: 'principal created disabled; an administrator must enable it' } });
     }
     return {
       __status: 202, ok: true, status: 'pending_activation',
@@ -272,6 +272,45 @@ export function registerAuth({ route, HttpError }) {
             + 'You will not be able to sign in until then.'
     };
   }, { public: true });
+
+  /** Admin-invited principal — the console's "+ Invite". Authenticated
+     (rbac.write) unlike register: self-service entry is a request coming
+     from the unauthenticated edge; an invitation is an administrator's act,
+     and the audit trail must name them. The invited user sets their own
+     password through the forgot-password flow after activation. */
+  route('POST', '/v1/principals/invite', async ({ q, ctx, body, req }) => {
+    await requirePerm(q, ctx, 'rbac.write');
+    const upn = String(body.upn ?? '').trim().toLowerCase();
+    const name = String(body.display_name ?? '').trim();
+    if (!upn || !name)
+      throw new HttpError(400, 'validation_error', 'upn and display_name are required');
+    if (!/^[^@\s]+(@[^@\s]+\.[^@\s]+)?$/.test(upn))
+      throw new HttpError(400, 'validation_error', 'upn must be a username or email address');
+
+    const existing = await q(
+      `select id from citadel.principal where tenant_id = $1 and upn = $2`, [ctx.tenantId, upn]);
+    if (existing.length) throw new HttpError(409, 'conflict', 'a principal with that upn already exists');
+
+    // A password nobody knows: activation later + forgot-password is the
+    // only way in. The row exists so the credential machinery is uniform.
+    const { randomBytes } = await import('node:crypto');
+    const rows = await q(
+      `insert into citadel.principal (tenant_id, kind, upn, display_name, email, enabled, attributes)
+       values ($1,'user',$2,$3,$4,false,$5::jsonb) returning id, upn, display_name`,
+      [ctx.tenantId, upn, name, upn.includes('@') ? upn : null,
+       JSON.stringify({ invited: true })]);
+    await q(`insert into citadel.auth_credential (principal_id, password_hash, must_rotate)
+             values ($1,$2,true)`, [rows[0].id, hashPassword(randomBytes(96).toString('base64url'))]);
+
+    await auditAuth(ctx.tenantId, {
+      category: 'rbac', action: 'rbac.principal_invited', outcome: 'pending', severity: 'notice',
+      actor: { kind: 'user', display_name: ctx.displayName ?? ctx.upn ?? 'administrator', upn: ctx.upn },
+      target: { kind: 'principal', id: rows[0].id, name: upn },
+      source: { ip: req?.ip ?? null },
+      data: { note: 'disabled until an administrator activates; sets own password via forgot flow' } });
+
+    return { __status: 202, ok: true, status: 'pending_activation', ...rows[0] };
+  });
 
   /* ─────────────────────────────── password reset ────────────────────── */
   /** Begin a reset. Same answer either way (Auth-BR-05). */

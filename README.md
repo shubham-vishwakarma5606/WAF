@@ -5,18 +5,18 @@ One policy engine, one audit chain, one API — with licensing, an MSP portal,
 cross-platform local-user provisioning and a three-engine AI threat detector.
 
 ```
-2,180 tests · 0 failing (+ 115 browser where a browser binary is available)
-88 database · 135 API · 51 auth · 51 auth-local · 39 agent-jobs · 52 llm · 45 agent
+2,251 tests · 0 failing (+ 115 browser where a browser binary is available)
+88 database · 135 API · 51 auth · 51 auth-local · 39 agent-jobs · 52 llm · 45 agent · 71 deploy
 128 phase1 · 135 phase2 · 135 phase3 · 287 phase4 · 136 phase4b · 278 phase5
 86 phase6 · 73 fleet · 38 console · 102 console-gate · 285 screens · 36 docs
 ```
 
 **18 of 21 modules shipped, 3 partial, 0 planned** — every module is built.
-207 tables, 109 functions, 27 migrations, 26 route modules, 132 permissions,
-337 API operations, 16 console screens.
+210 tables, 110 functions, 28 migrations, 26 route modules, 133 permissions,
+351 API operations, 17 console screens.
 Status is derived from the codebase, not asserted — the build fails if the
 documentation and the router disagree. See
-`Citadel-Docs/01_Product/16-delivery-status.md` and `DOCS-INTEGRITY.md`. `PHASE1.md` … `PHASE7.md`
+`Citadel-Docs/01_Product/16-delivery-status.md` and `DOCS-INTEGRITY.md`. `PHASE1.md` … `PHASE8.md`
 record what each phase delivered and what it deliberately did not.
 
 **New here? Read `TESTING.md` — a ten-minute guided tour.**
@@ -30,7 +30,7 @@ on free tiers, step by step.
 **Going live? Read `GO-LIVE.md`** — what is real, what is simulated, what is
 free, and the four things only you can supply.
 
-The console meets WCAG 2.1 AA: 780 axe violations down to 0 across all 32
+The console meets WCAG 2.1 AA: 780 axe violations down to 0 across all 33
 screens, held by 115 regression tests. `ACCESSIBILITY.md` records what was
 measured, what changed, and what is still untested.
 
@@ -62,7 +62,7 @@ DATABASE_URL=... npm run api
 ## Layout
 
 ```
-supabase/migrations/    23 migrations — schema, functions, RLS, seed
+supabase/migrations/    28 migrations — schema, functions, RLS, seed
 packages/api/            HTTP API (node:http only, zero framework deps)
   src/server.mjs           router, auth, permission gate, approval interception
   src/lib/db.mjs           Supabase / PGlite dual driver, tenant-scoped txns
@@ -259,6 +259,7 @@ agents. `X-Tenant-Id` selects the tenant; RLS does the rest.
 | `auth-local.test.mjs` | 51 | sign-in, generic 401s, lockout, TOTP 2FA, registration-as-request, reset flow, forced rotation (the production anchor `shubam`/`Citadel#2026` is tested against a real DB) |
 | `agent-jobs.test.mjs` | 39 | scan/reports/uninstall job lifecycle, four-eyes queue for uninstall, single-use approvals, self-approval blocked, host-offline handling, tenant isolation |
 | `console-gate.test.mjs` | 102 | the sign-in gate fails closed, restricted navigation for non-admins, agent console surface, production-clean seeded state |
-| `agent.test.mjs` | 32 | real platform detection, all 3 platform modules, real shell execution, dry-run safety, full enrol → poll → execute → report cycle against a live API |
+| `agent.test.mjs` | 45 | real platform detection, all 3 platform modules, real shell execution, dry-run safety, full enrol → poll → execute → report cycle against a live API |
+| `deploy.test.mjs` | 71 | module catalogue, installer package build/download/revoke (bearer + bootstrap-token), per-host module state with policy locks outranking local admin, scan gated on a disabled engine, trial-licence trigger, principal activation/role/invite routes, broker-for-self sessions, agent CLI & loopback panel |
 
 Run `npm test`.

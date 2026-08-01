@@ -318,13 +318,31 @@
     }));
   }
 
+  /* Directory: every principal in the tenant with their enabled state and
+     admin roles — the Users screen's activation/assignment buttons act on it. */
+  async function loadPrincipals(ST) {
+    const r = await api('/v1/principals?limit=200');
+    const rows = r.data || [];
+    // roles come per principal from the identity graph — batched join
+    const roleRows = await api('/v1/admin-roles').catch(() => ({ data: [] }));
+    let assign = [];
+    try { assign = (await api('/v1/admin-roles/assignments').catch(() => ({ data: [] }))).data || []; }
+    catch { assign = []; }
+    const byId = Object.fromEntries(assign.map(a => [a.principal_id, a.roles]));
+    ST.principals = rows.map(p => ({
+      id: p.id, upn: p.upn, display_name: p.display_name,
+      enabled: p.enabled !== false, roles: byId[p.id] || []
+    }));
+  }
+
   async function refresh(ST, render) {
     if (!online) return;
     const jobs = [
       ['sessions', loadSessions], ['hosts', loadHosts], ['lusers', loadLocalUsers],
       ['threats', loadThreats], ['licenses', loadLicenses], ['tenants', loadTenants],
       ['approvals', loadApprovals], ['audit', loadAudit],
-      ['agentJobs', loadAgentJobs], ['agentReports', loadAgentReports]
+      ['agentJobs', loadAgentJobs], ['agentReports', loadAgentReports],
+      ['principals', loadPrincipals]
     ];
     const failed = [];
     await Promise.all(jobs.map(async ([name, fn]) => {
@@ -501,6 +519,67 @@
       }
       await refresh(ST, render);
     });
+    /* ── connect-my-server + directory administration (gap closures) ── */
+
+    wrap('hostConnect', async el => {
+      const hostname = el.dataset.host;
+      const r = await api('/v1/sessions', { method: 'POST',
+        body: { host: hostname, client_kind: 'html5' } }).catch(e => e);
+      if (r?.type?.includes('license_denied'))
+        return toast('No access licence', 'Issue one on the Licenses screen, then retry', 'warn');
+      if (r?.type)
+        return toast('Broker refused', r.detail || r.message, 'err');
+      toast('Session brokered',
+        `${hostname} · ${r.client_kind || 'html5'} · risk ${r.risk_score ?? 0} · id ${String(r.id).slice(0, 8)}…`, 'ok');
+      await refresh(ST, render);
+    });
+
+    wrap('luActivate', async el => {
+      await api(`/v1/principals/${el.dataset.id}/activate`, { method: 'POST' });
+      toast('Principal activated', el.dataset.upn, 'ok');
+      await refresh(ST, render);
+    });
+
+    wrap('luDeactivate', async el => {
+      const ask = window.CitadelScreens?.ask;
+      const why = await ask.text('Reason (audited)', {
+        title: 'Deactivate ' + el.dataset.upn, ok: 'Deactivate', danger: true,
+        help: 'Sign-in is refused immediately and existing sessions are revoked.' });
+      if (why === null || why === undefined) return;
+      await api(`/v1/principals/${el.dataset.id}/deactivate`, { method: 'POST',
+        body: { reason: why } });
+      toast('Principal deactivated', el.dataset.upn, 'err');
+      await refresh(ST, render);
+    });
+
+    wrap('luAssignRole', async el => {
+      const ask = window.CitadelScreens?.ask;
+      const role = await ask.text('Admin role', {
+        title: 'Assign role — ' + el.dataset.upn, ok: 'Assign',
+        options: ['Security Officer', 'Helpdesk L1', 'Auditor', 'Super Admin'],
+        help: 'Roles decide what an administrator may do; deny-wins. Super Admin grants everything.' });
+      if (!role) return;
+      await api(`/v1/admin-roles/${encodeURIComponent(role)}/assign`, { method: 'POST',
+        body: { principal: el.dataset.id } });
+      toast('Role assigned', `${el.dataset.upn} → ${role}`, 'ok');
+      await refresh(ST, render);
+    });
+
+    wrap('inviteUser', async () => {
+      const ask = window.CitadelScreens?.ask;
+      const upn = await ask.text('UPN or email', { title: 'Create user request',
+        ok: 'Create', required: true, placeholder: 'vinod@company.com' });
+      if (!upn) return;
+      const name = await ask.text('Display name', { title: 'Create user request',
+        ok: 'Create', value: upn.split('@')[0] });
+      const r = await api('/v1/principals/invite', { method: 'POST',
+        body: { upn, display_name: name || upn } }).catch(e => e);
+      if (r?.type) return toast('Invite refused', r.detail || r.message, 'err');
+      await refresh(ST, render);
+      toast('Invitation created', `${upn} · pending activation`, 'ok');
+    });
+
+    wrap('refreshDirs', async () => { await loadPrincipals(ST); render(); });
   }
 
   /* ─────────────────────────────────────────────────────────── bootstrap ── */
