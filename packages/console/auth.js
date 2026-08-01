@@ -243,7 +243,10 @@
       localStorage.removeItem('citadel.token');
       localStorage.removeItem('citadel.who');
       sessionStorage.removeItem('citadel.prototype');
-      sessionStorage.removeItem('citadel.booted');
+      // citadel.booted is no longer used to suppress boot — the boot animation
+      // runs on every visit, including right after sign-out. The clear is left
+      // as a no-op so any older cache that still has the key is cleaned up.
+      try { sessionStorage.removeItem('citadel.booted'); } catch {}
     } catch {}
     location.reload();
   }

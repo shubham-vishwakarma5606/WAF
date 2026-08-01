@@ -293,20 +293,37 @@ section('Copilot works end to end in the browser');
     /Extractive engine/i.test(await page.locator('#pages').innerText()));
 }
 
-section('Boot plays once per session');
+section('Boot plays on every entry, not just the first');
 {
-  // same session: reload should skip the animation
+  /* The boot animation is the console's identity — operators asked for it to
+     never be skipped. It now plays on every reload AND on every sign-in. The
+     only paths that bypass it are the explicit SKIP key on the boot overlay
+     itself, the replay button, and the browser back/forward cache on the rare
+     pages where bfcache is involved. */
+
+  // a reload in the same session still plays boot
   const t0 = Date.now();
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#app.on', { timeout: 15000 }).catch(() => {});
   const elapsed = Date.now() - t0;
-  check('a reload in the same session skips the ~2s boot', elapsed < 5000,
-    `${elapsed}ms`);
+  check('a reload plays the boot animation again', elapsed >= 1500,
+    `${elapsed}ms (boot skipped?)`);
 
+  // the legacy once-per-session flag is no longer used to suppress boot
   const flag = await page.evaluate(() => sessionStorage.getItem('citadel.booted'));
-  check('the session flag is set', flag === '1', String(flag));
+  check('the legacy suppression flag is no longer set', flag !== '1', String(flag));
 
-  // a fresh context is a fresh session: the animation should run again
+  // the suppression helper is a no-op now
+  const helpers = await page.evaluate(() => ({
+    played: window.CitadelNav?.bootAlreadyPlayed?.(),
+    marks:  window.CitadelNav?.markBooted ? (window.CitadelNav.markBooted(), true) : false
+  }));
+  check('CitadelNav.bootAlreadyPlayed() always reports false', helpers.played === false,
+    String(helpers.played));
+  check('CitadelNav.markBooted() is still callable (no-op)', helpers.marks === true,
+    String(helpers.marks));
+
+  // a fresh context (a fresh visitor) plays it too — never suppressed
   const ctx2 = await browser.newContext();
   const p2 = await ctx2.newPage();
   await p2.addInitScript(({ apiPort, tenantId }) => {
@@ -315,10 +332,10 @@ section('Boot plays once per session');
     localStorage.setItem('citadel.tenant', tenantId);
   }, { apiPort: API_PORT, tenantId: tenant });
   await p2.goto(`http://127.0.0.1:${WEB_PORT}/index.html`);
-  await p2.waitForTimeout(900);
+  await p2.waitForTimeout(700);
   const bootVisible = await p2.locator('#boot:not(.done)').count();
-  check('a new session plays the animation again', bootVisible === 1,
-    'boot suppression must be per-session, not permanent');
+  check('a fresh browser plays the animation', bootVisible === 1,
+    'boot must never be suppressed — the marquee is the console\'s identity');
   await ctx2.close();
 }
 
@@ -421,10 +438,12 @@ section('Permission gating shows through to the DOM');
     localStorage.setItem('citadel.api', `http://127.0.0.1:${apiPort}`);
     localStorage.setItem('citadel.token', 'dev:deskonly@acme.co.in');
     localStorage.setItem('citadel.tenant', tenantId);
-    sessionStorage.setItem('citadel.booted', '1');   // skip the animation
+    // boot always plays now; the legacy flag is a no-op, so we just wait
+    // for the animation to finish on its own
   }, { apiPort: API_PORT, tenantId: tenant });
 
   await p3.goto(`http://127.0.0.1:${WEB_PORT}/index.html`);
+  await p3.waitForSelector('#app.on', { timeout: 20000 }).catch(() => {});
   await p3.waitForFunction(
     () => document.querySelectorAll('.nav.locked').length > 0, { timeout: 20000 }
   ).catch(() => {});
