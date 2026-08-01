@@ -27,9 +27,19 @@
   /* Configuration — same precedence as live.js so the two never disagree:
        1. localStorage (operator override / LIVE badge configuration)
        2. window.CITADEL_ENV (config.js, written at deploy time)
-       3. localhost default */
-  const base = () =>
-    localStorage.getItem('citadel.api') || ENV.api || 'http://127.0.0.1:8787';
+       3. localhost default — but ONLY when the console is served from localhost.
+          On a deployed origin with no CITADEL_API_URL the base is '' (prototype
+          only), so the login form never tells a visitor to look at 127.0.0.1. */
+  const LOCALHOST = 'http://127.0.0.1:8787';
+  const onLocalhost = () => {
+    try { return /^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname); }
+    catch { return false; }
+  };
+  const base = () => {
+    try { const s = localStorage.getItem('citadel.api'); if (s) return s; } catch {}
+    if (ENV.api) return ENV.api;
+    return onLocalhost() ? LOCALHOST : '';
+  };
 
   const token = () => { try { return localStorage.getItem('citadel.token') || ''; } catch { return ''; } };
   const setToken = (t) => { try { t ? localStorage.setItem('citadel.token', t) : localStorage.removeItem('citadel.token'); } catch {} };
@@ -120,10 +130,15 @@
     if (b) { b.disabled = true; b.dataset.label = b.innerHTML; b.innerHTML = `<span class="spin">◌</span> ${busyLabel}`; }
     try { await fn(); }
     catch (e) {
-      // the honest network failure deserves separable wording from a refusal
-      showError(paneName, e.status
-        ? (e.body?.detail || e.message)
-        : 'Cannot reach the CITADEL API at ' + base() + '. Check the address in the LIVE badge configuration, or continue in prototype mode.');
+      // the honest network failure deserves separable wording from a refusal,
+      // and a console with no backend configured at all deserves its own line
+      if (e.status) showError(paneName, e.body?.detail || e.message);
+      else if (!base()) showError(paneName,
+        'No CITADEL API is configured for this console. Ask the operator to set '
+        + 'CITADEL_API_URL, or continue in prototype mode.');
+      else showError(paneName,
+        'Cannot reach the CITADEL API at ' + base() + '. Check the address in '
+        + 'the LIVE badge configuration, or continue in prototype mode.');
     }
     finally { if (b) { b.disabled = false; b.innerHTML = b.dataset.label; } }
   }

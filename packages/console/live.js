@@ -28,8 +28,24 @@
      token is re-read from localStorage at connect time, not captured once. */
   const ENV = (typeof window !== 'undefined' && window.CITADEL_ENV) || {};
 
+  /* The localhost default only makes sense when the console is itself served
+     from localhost (local dev). On a deployed origin with no CITADEL_API_URL we
+     resolve the base to '' — "prototype only" — so a production visitor's
+     browser is never pointed at their own machine, and connect() short-circuits
+     into prototype mode instead of fetching 127.0.0.1 and timing out. */
+  const LOCALHOST = 'http://127.0.0.1:8787';
+  function onLocalhost() {
+    try { return /^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname); }
+    catch { return false; }
+  }
+  function resolveApi() {
+    try { const s = localStorage.getItem('citadel.api'); if (s) return s; } catch {}
+    if (ENV.api) return ENV.api;
+    return onLocalhost() ? LOCALHOST : '';
+  }
+
   const CFG = {
-    api: localStorage.getItem('citadel.api') || ENV.api || 'http://127.0.0.1:8787',
+    api: resolveApi(),
     token: localStorage.getItem('citadel.token') || ENV.token || '',
     tenant: localStorage.getItem('citadel.tenant') || ENV.tenant || '',
     pollMs: Number(ENV.pollMs) || 10000
@@ -37,7 +53,7 @@
 
   /* Login completes after load: pick up whatever the gate wrote. */
   function reReadCredentials() {
-    CFG.api = localStorage.getItem('citadel.api') || ENV.api || CFG.api;
+    CFG.api = resolveApi();
     CFG.token = localStorage.getItem('citadel.token') || ENV.token || CFG.token;
     CFG.tenant = localStorage.getItem('citadel.tenant') || ENV.tenant || CFG.tenant;
   }
@@ -72,6 +88,15 @@
 
   async function connect() {
     reReadCredentials();
+    /* A deployed console with no CITADEL_API_URL resolves to an empty base.
+       There is nothing to reach, so do not try: stay in prototype mode and say
+       so plainly. Fetching an empty URL would hit the console's own origin and
+       parse the HTML as JSON — a confusing failure for no benefit. */
+    if (!CFG.api) {
+      online = false;
+      banner(false, 'no API configured — prototype mode');
+      return false;
+    }
     try {
       const h = await fetch(CFG.api + '/health').then(r => r.json());
       if (h.status !== 'ok') throw new Error('unhealthy');

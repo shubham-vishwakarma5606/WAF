@@ -21,13 +21,14 @@
 # So: console here, API on something that stays running. Render, Koyeb,
 # Fly.io and Google Cloud Run all have free tiers that work. See GO-LIVE.md.
 #
-# ── Required environment variable ─────────────────────────────────────────
+# ── Environment variable ──────────────────────────────────────────────────
 #
 #   CITADEL_API_URL   https://your-api.onrender.com   (no trailing slash)
 #
-# Set it in: Site configuration → Environment variables. The build FAILS
-# without it rather than shipping a console that points at the visitor's own
-# machine and looks broken.
+# Set it in: Site configuration → Environment variables. It is OPTIONAL: if it
+# is absent the build still succeeds and the console loads in PROTOTYPE-ONLY
+# mode (no live data) so the front always reaches a visitor's browser. Set it
+# to go fully live — the same deploy then talks to your API with no rebuild.
 #
 # Optional:
 #   CITADEL_TENANT_ID   default tenant uuid, so users skip the tenant prompt
