@@ -7,7 +7,7 @@
   "scripts": {
     "api": "node packages/api/src/server.mjs",
     "agent": "node packages/agent/src/agent.mjs",
-    "test": "node scripts/check-migrations.mjs && node tests/db.test.mjs && node tests/api.test.mjs && node tests/auth.test.mjs && node tests/auth-local.test.mjs && node tests/agent-jobs.test.mjs && node tests/llm.test.mjs && node tests/agent.test.mjs && node tests/deploy.test.mjs && node tests/phase1.test.mjs && node tests/phase2.test.mjs && node tests/phase3.test.mjs && node tests/phase4.test.mjs && node tests/phase4b.test.mjs && node tests/phase5.test.mjs && node tests/phase6.test.mjs && node tests/fleet.test.mjs && node tests/console.test.mjs && node tests/console-gate.test.mjs && node tests/screens.test.mjs && node tests/docs.test.mjs && node tests/browser.test.mjs && node tests/a11y.test.mjs && node tests/postgres.test.mjs",
+    "test": "node scripts/check-migrations.mjs && node tests/db.test.mjs && node tests/api.test.mjs && node tests/auth.test.mjs && node tests/auth-local.test.mjs && node tests/agent-jobs.test.mjs && node tests/llm.test.mjs && node tests/agent.test.mjs && node tests/deploy.test.mjs && node tests/phase1.test.mjs && node tests/phase2.test.mjs && node tests/phase3.test.mjs && node tests/phase4.test.mjs && node tests/phase4b.test.mjs && node tests/phase5.test.mjs && node tests/phase6.test.mjs && node tests/fleet.test.mjs && node tests/console.test.mjs && node tests/console-gate.test.mjs && node tests/console-boot.test.mjs && node tests/screens.test.mjs && node tests/docs.test.mjs && node tests/browser.test.mjs && node tests/a11y.test.mjs && node tests/postgres.test.mjs",
     "test:deploy": "node tests/deploy.test.mjs",
     "test:db": "node tests/db.test.mjs",
     "test:api": "node tests/api.test.mjs",
