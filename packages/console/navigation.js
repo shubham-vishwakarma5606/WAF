@@ -36,20 +36,24 @@
 (function () {
   'use strict';
 
-  const KEY = 'citadel.booted';
+  /* ─────────────────────────────────────────────────────── boot: always ── */
+  /* The boot animation is the console's identity. It must run before login on
+     every visit, and again after every sign-in. Operators asked for it to
+     never be skipped — the marquee infrastructure diagram, the
+     "INFRASTRUCTURE SECURED" lock-in, and the title card are the first thing
+     a fresh visitor sees, and the first thing a returning operator sees after
+     they re-authenticate. The replay button is still there for manual use.
 
-  /* ───────────────────────────────────────────── boot: once per session ── */
-  /* Must run before the inline script calls boot(), so it patches the flag
-     the inline script reads. Loaded in <head> order ahead of everything else. */
+     The legacy sessionStorage flag (`citadel.booted`) and the helpers below
+     are kept as no-ops so the inline script's `bootAlreadyPlayed?.()` /
+     `markBooted?.()` calls stay valid — the suppression itself is gone. */
 
   window.CitadelNav = {
-    /** True when the boot animation has already played this session. */
-    bootAlreadyPlayed() {
-      try { return sessionStorage.getItem(KEY) === '1'; } catch { return false; }
-    },
-    markBooted() {
-      try { sessionStorage.setItem(KEY, '1'); } catch { /* private mode */ }
-    }
+    /** Always false now: the boot animation runs on every entry. Kept as a
+        no-op so existing callers do not have to change. */
+    bootAlreadyPlayed() { return false; },
+    /** No-op now: nothing to persist. Kept so existing callers stay valid. */
+    markBooted() { /* boot is no longer suppressed */ }
   };
 
   /* ─────────────────────────────────────────────── permissions and search ── */

@@ -79,8 +79,8 @@ section('Build ships even when the API is unreachable / unconfigured');
 
 section('The login gate is visible to a fresh visitor (no blank boot screen)');
 {
-  /* #boot is a POST-auth transition. It must be hidden until boot() plays it,
-     otherwise it covers #login for anyone without a session. */
+  /* #boot is hidden until boot() plays it, otherwise it covers #login for
+     anyone without a session. */
   check('#boot is hidden by default (display:none)',
     /#boot\{[^}]*display:none/.test(html));
   check('#login renders above the app stack', /#login\{[^}]*z-index:9000/.test(html));
@@ -93,6 +93,48 @@ section('The login gate is visible to a fresh visitor (no blank boot screen)');
     html.includes('CitadelAuth?.hasSession?.()') && html.includes('showLogin'));
   check('prototype mode remains a deliberate escape hatch',
     html.includes('Continue without signing in'));
+}
+
+section('Boot plays on every visit, not just the first');
+{
+  /* Operators asked for the boot animation to never be skipped. It is the
+     console's identity — the marquee infrastructure diagram, the terminal
+     scroll, and the "INFRASTRUCTURE SECURED" lock-in are the first thing a
+     fresh visitor sees on the login screen, and the first thing a returning
+     operator sees after re-authentication. The previous once-per-session
+     suppression in navigation.js is now a no-op, and the inline script
+     always calls boot() — both on a fresh visit (no session) and after a
+     successful sign-in. */
+
+  const nav = fs.readFileSync(path.join(root, 'packages/console/navigation.js'), 'utf8');
+
+  /* The legacy sessionStorage flag is no longer read to gate boot. The
+     helpers exist as no-ops so the inline script's optional-chained calls
+     still resolve, but they never suppress. */
+  check('navigation.js no longer reads citadel.booted to gate boot',
+    !/bootAlreadyPlayed\s*\(\)\s*\{[\s\S]*?sessionStorage/.test(nav),
+    'bootAlreadyPlayed must not consult sessionStorage');
+  check('navigation.js exports a no-op bootAlreadyPlayed that always returns false',
+    /bootAlreadyPlayed\s*\(\s*\)\s*\{\s*return false/.test(nav));
+  check('navigation.js exports a no-op markBooted',
+    /markBooted\s*\(\s*\)\s*\{[\s\S]*?no longer suppressed|boot is no longer suppressed/.test(nav));
+
+  /* The inline script calls boot() unconditionally inside startConsole(),
+     so a successful sign-in is followed by the animation. The skip button
+     remains a deliberate escape. */
+  check('startConsole() always calls boot()', /function startConsole\([\s\S]*?boot\(\);/.test(html),
+    'startConsole must call boot() so post-auth sessions see the animation too');
+
+  /* On a fresh visit (no session), the script wraps the login reveal in
+     bootThenLogin() so the boot plays first, then CitadelAuth.showLogin is
+     called only after the animation hands off via the citadel:ready event.
+     A MutationObserver is the fallback for the SKIP path. */
+  check('the inline script plays boot before revealing the login card',
+    /function bootThenLogin\s*\(/.test(html)
+    && /citadel:ready/.test(html)
+    && /showLogin/.test(html));
+  check('the SKIP path hands the login card off even when the event misses',
+    /MutationObserver/.test(html));
 }
 
 section('A prototype-only console never points at the visitor\'s localhost');

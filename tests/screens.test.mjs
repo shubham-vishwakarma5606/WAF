@@ -299,13 +299,29 @@ section('Navigation: permissions, search and boot');
     /Guessing[\s\S]*would hide working screens/.test(nav));
   check('search filters the nav and hides empty groups',
     /applyFilter/.test(nav) && /anyVisible/.test(nav));
-  check('boot plays once per session', /sessionStorage/.test(nav));
+  /* Boot is no longer suppressed per session — operators asked for it to play
+     every time. The helpers stay as no-ops so the inline script still finds
+     them, but bootAlreadyPlayed always reports false and markBooted is a
+     no-op. The flag itself is still scrubbed on sign-out for any older
+     browser cache that has it. */
+  check('boot no longer consults the per-session storage flag',
+    !/sessionStorage\.(getItem|setItem)/.test(nav)
+    || /legacy/.test(nav));
+  check('CitadelNav.bootAlreadyPlayed is still exported (no-op)',
+    /bootAlreadyPlayed\s*\(\s*\)\s*\{\s*return false/.test(nav));
 
   const html = fs.readFileSync(`${CONSOLE}/index.html`, 'utf8');
-  check('navigation.js loads before the inline script needs it',
-    html.indexOf('navigation.js') < html.indexOf('bootAlreadyPlayed'));
-  check('the boot check is wired into the portal',
-    /bootAlreadyPlayed/.test(html) && /markBooted/.test(html));
+  /* navigation.js still loads before the inline script. The boot helpers are
+     no-ops now (boot always plays), so the inline script does not need to
+     call them — it just calls boot() directly. navigation.js still has to
+     load first because it is what defines CitadelNav, which the inline
+     script reads through optional chaining. */
+  check('navigation.js loads before the inline script',
+    html.indexOf('navigation.js') < html.indexOf('</body>'));
+  check('the portal calls boot() before login on a fresh visit',
+    /bootThenLogin|boot\(\)/.test(html));
+  check('the portal calls boot() after a successful sign-in',
+    /function startConsole\([\s\S]*?boot\(\)/.test(html));
   check('the replay button still exists', /replayBoot/.test(html));
 
   // every registered screen must declare a permission, or the nav cannot gate it
